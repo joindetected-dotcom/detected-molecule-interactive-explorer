@@ -197,7 +197,7 @@ def display_smiles_help():
     """)
 
 # =========================================================
-#  PAGE CONFIG + CSS
+#  PAGE CONFIG + CSS  (all metric text forced black)
 # =========================================================
 st.set_page_config(page_title="🧬 DetectED Bio-Lead R&D Lab", layout="wide")
 st.markdown("""
@@ -210,13 +210,33 @@ st.markdown("""
         padding: 0.5rem 0;
     }
     .stMarkdown, .stText, .stInfo, .stSuccess, .stWarning, .stError { color: white !important; }
+
+    /* ---- Metric cards: white bg, black text everywhere inside ---- */
     .stMetric {
-        background-color: white !important; border-radius: 8px;
-        padding: 0.5rem 1rem !important; margin: 0.2rem 0;
+        background-color: white !important;
+        border-radius: 8px;
+        padding: 0.5rem 1rem !important;
+        margin: 0.2rem 0;
         box-shadow: 0 2px 4px rgba(0,0,0,0.1);
     }
-    div[data-testid="stMetricValue"], div[data-testid="stMetricLabel"],
-    div[data-testid="stMetricDelta"] { color: black !important; }
+    .stMetric,
+    .stMetric *,
+    .stMetric p,
+    .stMetric span,
+    .stMetric div,
+    .stMetric label,
+    div[data-testid="stMetric"],
+    div[data-testid="stMetric"] *,
+    div[data-testid="stMetricLabel"],
+    div[data-testid="stMetricLabel"] *,
+    div[data-testid="stMetricValue"],
+    div[data-testid="stMetricValue"] *,
+    div[data-testid="stMetricDelta"],
+    div[data-testid="stMetricDelta"] * {
+        color: #000000 !important;
+    }
+    div[data-testid="stMetricDelta"] svg { color: inherit !important; }
+
     .stTabs [data-baseweb="tab"] { color: white !important; }
     .stButton button {
         background-color: #4facfe !important; color: white !important;
@@ -656,13 +676,12 @@ if mol:
             st.session_state.pred_pill != "— select —"
             and st.session_state.pred_bbb != "— select —"
         )
-
         if not preds_done:
             st.info("👆 Lock in both predictions above to unlock the property panel.")
         else:
             st.success("✅ Predictions locked! Now scroll down to see the numbers and diagnose.")
 
-    # Clinical panels (visible at level >= 2 for team mode, or free mode)
+    # Clinical panels
     if not is_team_mode or st.session_state.level >= 2:
         st.markdown("---")
         st.markdown("### 💊 Drug-likeness Assessment")
@@ -680,7 +699,6 @@ if mol:
         else:
             st.warning("🚧 Blocked from brain: low BBB permeability.")
 
-        # Level 2 diagnosis gate (only if predictions done)
         if is_team_mode and st.session_state.level == 2:
             preds_done = (
                 st.session_state.pred_pill != "— select —"
@@ -723,7 +741,6 @@ if mol:
                     else:
                         st.warning(f"❌ Not quite. **{diagnosis}** is within range. Compare each number to the BBB rule.")
 
-        # Similarity
         with st.expander("🔍 Find Similar Molecules"):
             refs = {
                 "Aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O",
