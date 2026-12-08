@@ -9,56 +9,113 @@ from rdkit.Chem import Descriptors, Lipinski, Draw, AllChem, rdMolDescriptors
 import py3Dmol
 import stmol
 from streamlit_ketcher import st_ketcher
+import pandas as pd
+import streamlit.components.v1 as components
 
-# ------------------- Helper functions --------------------
+# =========================================================
+#  TEAM MISSION DATA
+# =========================================================
+TEAM_MISSIONS = {
+    "Team A": {
+        "division": "Neurology Division",
+        "smiles": "C1=CC(=C(C=C1CCN)O)O",
+        "real_name": "Dopamine",
+        "flaw": "Too water-soluble (polar) to cross the Blood-Brain Barrier passively.",
+        "goal_text": "Increase LogP by at least +0.60 AND lower TPSA below 60 Å² (keep 0 Lipinski violations).",
+        "check_func": lambda base, curr, pass_lip: (
+            (curr["LogP (cLogP)"] - base["LogP (cLogP)"]) >= 0.60
+            and curr["TPSA"] < 60 and pass_lip
+        ),
+        "role": "Key brain neurotransmitter controlling movement, motivation, and reward.",
+    },
+    "Team B": {
+        "division": "Pain & Inflammation Division",
+        "smiles": "CC(=O)OC1=CC=CC=C1C(=O)O",
+        "real_name": "Aspirin",
+        "flaw": "Structure is completely flat (Fraction Csp³ = 0.11), limiting how well it fits 3D enzyme pockets.",
+        "goal_text": "Add saturated carbons or rings to raise Fraction Csp³ above 0.25 (keep 0 Lipinski violations).",
+        "check_func": lambda base, curr, pass_lip: (curr["Fraction Csp3"] > 0.25 and pass_lip),
+        "role": "Widely used anti-inflammatory and blood-thinning medication.",
+    },
+    "Team C": {
+        "division": "CNS Stimulant Division",
+        "smiles": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+        "real_name": "Caffeine",
+        "flaw": "Has 0 Hydrogen Bond Donors, which limits how tightly it anchors to target receptors.",
+        "goal_text": "Modify the structure to add at least 2 H-Bond Donors while keeping Molecular Weight under 260 Da.",
+        "check_func": lambda base, curr, pass_lip: (
+            curr["H‑bond Donors"] >= 2 and curr["Molecular Weight"] < 260 and pass_lip
+        ),
+        "role": "Central nervous system stimulant that blocks adenosine sleep receptors.",
+    },
+    "Team D": {
+        "division": "Analgesics Division",
+        "smiles": "CC(C)CC1=CC=C(C=C1)C(C)C(=O)O",
+        "real_name": "Ibuprofen",
+        "flaw": "Too greasy (LogP > 3.5), making it dissolve poorly in water and bloodstream plasma.",
+        "goal_text": "Add polar atoms (-OH, -NH2, or =O) to lower LogP below 2.50 while keeping TPSA ≤ 90 Å².",
+        "check_func": lambda base, curr, pass_lip: (
+            curr["LogP (cLogP)"] < 2.50 and curr["TPSA"] <= 90 and pass_lip
+        ),
+        "role": "Non-steroidal anti-inflammatory drug (NSAID) used for pain and fever.",
+    },
+    "Team E": {
+        "division": "Mood & Sleep Division",
+        "smiles": "C1=CC2=C(C=C1O)NC=C2CCN",
+        "real_name": "Serotonin",
+        "flaw": "Breaks down too quickly in the body and struggles to cross into the brain efficiently.",
+        "goal_text": "Increase Molecular Weight by +25 to +80 Da and increase Rotatable Bonds by at least +1 (keep 0 Lipinski violations).",
+        "check_func": lambda base, curr, pass_lip: (
+            25 <= (curr["Molecular Weight"] - base["Molecular Weight"]) <= 80
+            and (curr["Rotatable Bonds"] - base["Rotatable Bonds"]) >= 1
+            and pass_lip
+        ),
+        "role": "Neurotransmitter regulating mood, sleep cycles, and digestion.",
+    },
+}
 
+# =========================================================
+#  HELPERS (from your working original)
+# =========================================================
 def mol_to_image(smiles, size=(400, 200)):
-    """Convert SMILES to 2D molecular image."""
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return None
     AllChem.Compute2DCoords(mol)
-    img = Draw.MolToImage(mol, size=size)
-    return img
+    return Draw.MolToImage(mol, size=size)
 
 def get_molecule_name(smiles):
-    """Query PubChem for the common name (Title) of a SMILES."""
     try:
-        url = f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/{smiles}/property/Title/JSON"
-        resp = requests.get(url, timeout=5)
-        if resp.status_code == 200:
-            data = resp.json()
-            return data['PropertyTable']['Properties'][0]['Title']
-        else:
-            return None
-    except:
+        url = f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/{requests.utils.quote(smiles)}/property/Title/JSON"
+        r = requests.get(url, timeout=5)
+        if r.status_code == 200:
+            return r.json()['PropertyTable']['Properties'][0]['Title']
+        return None
+    except Exception:
         return None
 
 def get_molecule_info(smiles):
-    """Get comprehensive molecule info from PubChem."""
     try:
-        url = f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/{smiles}/property/MolecularFormula,MolecularWeight,InChI,InChIKey,IUPACName/JSON"
-        resp = requests.get(url, timeout=5)
-        if resp.status_code == 200:
-            data = resp.json()
-            props = data['PropertyTable']['Properties'][0]
+        url = f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/{requests.utils.quote(smiles)}/property/MolecularFormula,MolecularWeight,InChI,InChIKey,IUPACName/JSON"
+        r = requests.get(url, timeout=5)
+        if r.status_code == 200:
+            p = r.json()['PropertyTable']['Properties'][0]
             return {
-                'formula': props.get('MolecularFormula', 'N/A'),
-                'weight': props.get('MolecularWeight', 'N/A'),
-                'inchi': props.get('InChI', 'N/A'),
-                'inchikey': props.get('InChIKey', 'N/A'),
-                'iupac': props.get('IUPACName', 'N/A')
+                'formula': p.get('MolecularFormula', 'N/A'),
+                'weight': p.get('MolecularWeight', 'N/A'),
+                'inchi': p.get('InChI', 'N/A'),
+                'inchikey': p.get('InChIKey', 'N/A'),
+                'iupac': p.get('IUPACName', 'N/A'),
             }
         return None
-    except:
+    except Exception:
         return None
 
 def compute_properties(smiles):
-    """Compute molecular properties from SMILES string."""
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return None
-    props = {
+    return {
         "Molecular Weight": round(Descriptors.MolWt(mol), 2),
         "LogP (cLogP)": round(Descriptors.MolLogP(mol), 2),
         "H‑bond Donors": Lipinski.NumHDonors(mol),
@@ -73,58 +130,21 @@ def compute_properties(smiles):
         "Num Atoms": mol.GetNumAtoms(),
         "Num Bonds": mol.GetNumBonds(),
     }
-    return props
 
 def lipinski_check(props):
-    """Check Lipinski's Rule of 5 violations."""
-    violations = []
-    if props["Molecular Weight"] > 500:
-        violations.append("MW > 500")
-    if props["LogP (cLogP)"] > 5:
-        violations.append("LogP > 5")
-    if props["H‑bond Donors"] > 5:
-        violations.append("H‑bond donors > 5")
-    if props["H‑bond Acceptors"] > 10:
-        violations.append("H‑bond acceptors > 10")
-    passed = len(violations) == 0
-    return passed, violations
+    v = []
+    if props["Molecular Weight"] > 500: v.append("MW > 500")
+    if props["LogP (cLogP)"] > 5: v.append("LogP > 5")
+    if props["H‑bond Donors"] > 5: v.append("H-bond donors > 5")
+    if props["H‑bond Acceptors"] > 10: v.append("H-bond acceptors > 10")
+    return len(v) == 0, v
 
 def drug_likeness_summary(props):
-    """Return a fun summary string."""
-    passed, violations = lipinski_check(props)
-    if passed:
-        return "✅ Likely good oral bioavailability (Lipinski compliant)."
-    else:
-        return f"⚠️ {len(violations)} Lipinski violation(s). May have absorption issues."
-
-def create_3d_viewer(smiles):
-    """Create and return 3D viewer HTML."""
-    mol = Chem.MolFromSmiles(smiles)
-    if mol is None:
-        return None
-    
-    # Add hydrogens and generate 3D conformer
-    mol_h = Chem.AddHs(mol)
-    AllChem.EmbedMolecule(mol_h, randomSeed=42)
-    AllChem.MMFFOptimizeMolecule(mol_h)
-    
-    # Convert to PDB block
-    pdb = Chem.MolToPDBBlock(mol_h)
-    
-    # Create 3D viewer
-    viewer = py3Dmol.view(width=500, height=400)
-    viewer.addModel(pdb, "pdb")
-    viewer.setStyle({"stick": {"color": "spectrum"}, "sphere": {"scale": 0.2}})
-    viewer.zoomTo()
-    
-    # Add controls
-    viewer.addButton('Reset View', 'view.reset()')
-    viewer.addButton('Spin On/Off', 'spin = !spin; if(spin) view.spin(true); else view.spin(false);')
-    
-    return viewer
+    passed, v = lipinski_check(props)
+    return ("✅ Likely good oral bioavailability (Lipinski compliant)."
+            if passed else f"⚠️ {len(v)} Lipinski violation(s). May have absorption issues.")
 
 def random_molecule():
-    """Return a random SMILES from a curated list of drugs."""
     drugs = {
         "Aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O",
         "Ibuprofen": "CC(C)CC1=CC=C(C=C1)C(C)C(=O)O",
@@ -139,667 +159,476 @@ def random_molecule():
         "Morphine": "CN1CCC23C4C1CC5=C2C(=C(C=C5)O)OC3C(C=C4)O",
         "Nicotine": "CN1CCCC1C2=CN=CC=C2",
     }
-    name, smi = random.choice(list(drugs.items()))
-    return name, smi
+    return random.choice(list(drugs.items()))
 
 def get_property_explanation(prop_name):
-    """Return detailed explanation for each molecular property."""
     explanations = {
-        "Molecular Weight": """
-        **Molecular Weight (MW)** - The total mass of all atoms in the molecule.
-        - **Why it matters**: Smaller molecules (<500 Da) are generally better absorbed orally
-        - **Lipinski's Rule**: Should be ≤ 500 Da for good oral bioavailability
-        - **Drug-like range**: 150-500 Da
-        """,
-        "LogP (cLogP)": """
-        **LogP (Partition Coefficient)** - Measures how lipophilic (fat-loving) a molecule is.
-        - **What it means**: Higher LogP = more hydrophobic, better at crossing cell membranes
-        - **Lipinski's Rule**: Should be ≤ 5 for good oral bioavailability
-        - **Drug-like range**: 1-3 is optimal for oral drugs
-        - **Too high (>5)**: May have poor solubility and toxicity issues
-        """,
-        "H‑bond Donors": """
-        **Hydrogen Bond Donors** - Atoms that can donate hydrogen in hydrogen bonds.
-        - **Examples**: -OH, -NH, -NH₂ groups
-        - **Lipinski's Rule**: Should be ≤ 5
-        - **Why it matters**: Too many donors reduce membrane permeability
-        """,
-        "H‑bond Acceptors": """
-        **Hydrogen Bond Acceptors** - Atoms that can accept hydrogen in hydrogen bonds.
-        - **Examples**: Oxygen and nitrogen atoms in functional groups
-        - **Lipinski's Rule**: Should be ≤ 10
-        - **Why it matters**: Too many acceptors can reduce oral absorption
-        """,
-        "Rotatable Bonds": """
-        **Rotatable Bonds** - Single bonds that can rotate around their axis.
-        - **What it means**: More rotatable bonds = more flexible molecule
-        - **Drug-like range**: ≤ 10 for good bioavailability
-        - **Why it matters**: Flexibility affects how well the drug can bind to targets
-        """,
-        "Heavy Atoms": """
-        **Heavy Atoms** - All atoms except hydrogen.
-        - **What it measures**: Molecular size and complexity
-        - **Drug-like range**: 10-30 heavy atoms
-        - **Why it matters**: Influences synthesis difficulty and drug-likeness
-        """,
-        "TPSA": """
-        **Topological Polar Surface Area** - Surface area of polar atoms (oxygen, nitrogen).
-        - **What it measures**: Ability to cross cell membranes
-        - **Drug-like range**: ≤ 140 Å² for good brain permeability
-        - **Optimal range**: 20-100 Å² for oral drugs
-        - **Why it matters**: Low TPSA = better membrane crossing ability
-        """,
-        "Fraction Csp3": """
-        **Fraction of sp³ Hybridized Carbons** - Carbons with tetrahedral geometry.
-        - **What it measures**: Molecular 3D complexity
-        - **Drug-like range**: > 0.3 for better drug-likeness
-        - **Why it matters**: More sp³ carbons = more 3D structure, better binding
-        """,
-        "Aromatic Rings": """
-        **Aromatic Rings** - Ring structures with delocalized electrons (benzene rings).
-        - **Examples**: Benzene, pyridine, furan
-        - **Drug-like range**: 1-3 aromatic rings
-        - **Why it matters**: Aromatic rings influence drug binding and metabolism
-        """,
-        "Saturated Rings": """
-        **Saturated Rings** - Rings with only single bonds (no double bonds).
-        - **Examples**: Cyclohexane, piperidine
-        - **Why it matters**: Adds 3D character and complexity to molecules
-        """,
-        "Num Rings": """
-        **Total Number of Rings** - All ring structures combined.
-        - **Drug-like range**: 1-4 rings
-        - **Why it matters**: Rings add rigidity and 3D shape to drug molecules
-        """
+        "Molecular Weight": "**Molecular Weight (MW):** Total mass of all atoms. Oral pills usually need MW ≤ 500 Da.",
+        "LogP (cLogP)": "**LogP (Fat vs. Water):** Higher = fat-loving. Ideal oral range: 1–3.",
+        "H‑bond Donors": "**H-Bond Donors:** `-OH`/`-NH` groups. Limit: ≤ 5.",
+        "H‑bond Acceptors": "**H-Bond Acceptors:** O and N atoms. Limit: ≤ 10.",
+        "Rotatable Bonds": "**Rotatable Bonds:** Flexible single bonds. Fewer = stiffer molecule.",
+        "Heavy Atoms": "**Heavy Atoms:** Count of non-hydrogen atoms.",
+        "TPSA": "**TPSA:** Polar surface area. Under 90 Å² can usually enter the brain.",
+        "Fraction Csp3": "**Fraction Csp³:** 3D vs. flat (0 = flat, 1 = fully 3D).",
+        "Aromatic Rings": "**Aromatic Rings:** Flat rings with alternating double bonds.",
+        "Saturated Rings": "**Saturated Rings:** 3D rings with only single bonds.",
+        "Num Rings": "**Total Rings:** All closed loops.",
     }
-    return explanations.get(prop_name, "Property description not available.")
+    return explanations.get(prop_name, "Molecular descriptor.")
 
 def display_smiles_help():
-    """Display help for writing valid SMILES strings."""
     st.sidebar.markdown("""
     ### ✏️ SMILES Writing Guide
-    
-    **Basic Rules:**
-    - Atoms are represented by element symbols (C, N, O, etc.)
-    - Single bonds are implicit (just write atoms together)
-    - Double bonds use `=` (e.g., `C=C`)
-    - Triple bonds use `#` (e.g., `C#C`)
-    - Rings use numbers (e.g., `C1CC1`)
-    - Branches use parentheses (e.g., `CC(C)C`)
-    
-    **Examples:**
-    - Ethanol: `CCO`
-    - Benzene: `c1ccccc1` (lowercase `c` for aromatic)
-    - Aspirin: `CC(=O)OC1=CC=CC=C1C(=O)O`
-    
-    **Common Mistakes:**
-    - ❌ Wrong: `C6H6` (use `c1ccccc1`)
-    - ❌ Wrong: `CH3CH2OH` (use `CCO`)
-    - ❌ Wrong: `Benzene` (must be SMILES string)
-    
-    **Tips:**
-    - Start from a known SMILES string
-    - Use PubChem to find SMILES
-    - Check your string on SMILES validator sites
+    - Atoms: element symbols (`C`, `N`, `O`)
+    - Single bonds implicit, double `=`, triple `#`
+    - Rings: `C1CC1`; branches: `CC(C)C`
+    - Aromatic rings use lowercase (`c1ccccc1`)
+    **Examples:** Ethanol `CCO` • Aspirin `CC(=O)OC1=CC=CC=C1C(=O)O`
     """)
 
-# ------------------- Streamlit App -------------------------
-
-st.set_page_config(page_title="🧬 DetectED Molecule Explorer", layout="wide")
-
-# Custom CSS for better UI and font colors
+# =========================================================
+#  PAGE CONFIG + CSS (your original styling, preserved)
+# =========================================================
+st.set_page_config(page_title="🧬 DetectED Bio-Lead R&D Lab", layout="wide")
 st.markdown("""
 <style>
-    /* Main background and text */
-    .stApp {
-        background-color: #0e1117;
-    }
-    
-    /* Header styling */
+    .stApp { background-color: #0e1117; }
     .main-header {
-        font-size: 2.5rem;
-        font-weight: bold;
+        font-size: 2.4rem; font-weight: bold;
         background: linear-gradient(45deg, #4facfe, #00f2fe);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        padding: 1rem 0;
+        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        padding: 0.5rem 0;
     }
-    
-    /* White text for all main content */
-    .stMarkdown, .stText, .stInfo, .stSuccess, .stWarning, .stError {
-        color: white !important;
-    }
-    
-    /* Black text specifically for metric labels and values */
-    .stMetric label, .stMetric div, .stMetric [data-testid="stMetricLabel"], 
-    .stMetric [data-testid="stMetricValue"], .stMetric [data-testid="stMetricDelta"] {
-        color: black !important;
-    }
-    
-    /* Override metric background to be white for readability */
+    .stMarkdown, .stText, .stInfo, .stSuccess, .stWarning, .stError { color: white !important; }
     .stMetric {
-        background-color: white !important;
-        border-radius: 8px;
-        padding: 0.5rem 1rem !important;
+        background-color: white !important; border-radius: 8px;
+        padding: 0.5rem 1rem !important; margin: 0.2rem 0;
         box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        margin: 0.2rem 0;
     }
-    
-    /* Property cards with white background and black text */
-    .property-card {
-        background-color: white !important;
-        border-radius: 10px;
-        padding: 1rem;
-        margin: 0.5rem 0;
-        color: black !important;
-    }
-    
-    .property-card * {
-        color: black !important;
-    }
-    
-    /* Make expanders have white text */
-    .streamlit-expanderHeader, .streamlit-expanderContent {
-        color: white !important;
-    }
-    
-    /* Sidebar text */
-    .css-1d391kg, .css-1vq4p4l {
-        color: white !important;
-    }
-    
-    /* Tab text */
-    .stTabs [data-baseweb="tab"] {
-        color: white !important;
-    }
-    
-    /* Code blocks */
-    .stCodeBlock {
-        background-color: #1e1e1e !important;
-        color: #d4d4d4 !important;
-    }
-    
-    /* Buttons */
+    div[data-testid="stMetricValue"], div[data-testid="stMetricLabel"],
+    div[data-testid="stMetricDelta"] { color: black !important; }
+    .stTabs [data-baseweb="tab"] { color: white !important; }
     .stButton button {
-        background-color: #4facfe !important;
-        color: white !important;
-        border-radius: 8px !important;
+        background-color: #4facfe !important; color: white !important;
+        border-radius: 8px !important; font-weight: 600;
     }
-    
-    /* Input fields */
     .stTextInput input {
-        background-color: #1e1e1e !important;
-        color: white !important;
+        background-color: #1e1e1e !important; color: white !important;
         border: 1px solid #4facfe !important;
     }
-    
-    /* Select boxes */
-    .stSelectbox div {
-        color: white !important;
-    }
-    
-    /* Make sure tooltips are readable */
-    .stTooltipContent {
-        color: black !important;
-    }
-    
-    /* Info boxes keep white text */
-    .stInfo, .stSuccess, .stWarning, .stError {
-        color: white !important;
-    }
-    
-    /* Specifically target metric values to be black */
-    div[data-testid="stMetricValue"] {
-        color: black !important;
-        font-weight: bold;
-    }
-    
-    div[data-testid="stMetricLabel"] {
-        color: black !important;
-    }
-    
-    /* Make sure the 3D viewer has proper spacing */
-    .stExpander {
-        background-color: transparent;
-    }
+    .streamlit-expanderHeader, .streamlit-expanderContent { color: white !important; }
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown('<div class="main-header">🧬 DetectED Molecule Explorer</div>', unsafe_allow_html=True)
-st.markdown("*For teaching cheminformatics – early disease detection & AI*")
+# =========================================================
+#  SESSION STATE
+# =========================================================
+defaults = {
+    "selected_team": None, "level": 1, "current_smiles": "CCO",
+    "baseline_props": None, "revealed": False,
+    "history": [], "quick_smiles": None, "quick_name": None,
+}
+for k, v in defaults.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
 
-# Sidebar
+# =========================================================
+#  SIDEBAR — team selector + original quick actions + SMILES guide
+# =========================================================
 with st.sidebar:
-    st.markdown("### 🔬 DetectED Learning Labs")
-    st.markdown("*Advancing disease detection through education*")
-    
+    st.markdown("### 🧬 DetectED R&D Lab")
+    st.markdown("*Science Fair Bio-Lead Challenge*")
     st.markdown("---")
-    st.markdown("### 🎯 Quick Actions")
-    
-    # Quick example buttons
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("💊 Aspirin"):
-            st.session_state.quick_smiles = "CC(=O)OC1=CC=CC=C1C(=O)O"
-            st.session_state.quick_name = "Aspirin"
-    with col2:
-        if st.button("☕ Caffeine"):
-            st.session_state.quick_smiles = "CN1C=NC2=C1C(=O)N(C(=O)N2C)C"
-            st.session_state.quick_name = "Caffeine"
-    
-    col3, col4 = st.columns(2)
-    with col3:
-        if st.button("🍷 Ethanol"):
-            st.session_state.quick_smiles = "CCO"
-            st.session_state.quick_name = "Ethanol"
-    with col4:
-        if st.button("🎲 Random"):
-            name, smi = random_molecule()
-            st.session_state.quick_smiles = smi
-            st.session_state.quick_name = name
-    
+
+    st.markdown("### 1️⃣ Select Your Team")
+    team_choice = st.radio(
+        "Choose your assigned team:",
+        ["Free Explore Mode", "Team A", "Team B", "Team C", "Team D", "Team E"],
+        index=0,
+    )
+
+    if team_choice != st.session_state.selected_team:
+        st.session_state.selected_team = team_choice
+        st.session_state.level = 1
+        st.session_state.revealed = False
+        if team_choice in TEAM_MISSIONS:
+            smi = TEAM_MISSIONS[team_choice]["smiles"]
+            st.session_state.current_smiles = smi
+            st.session_state.baseline_props = compute_properties(smi)
+        else:
+            st.session_state.baseline_props = None
+        st.rerun()
+
+    if team_choice in TEAM_MISSIONS:
+        mission = TEAM_MISSIONS[team_choice]
+        st.success(f"{team_choice}: {mission['division']}")
+        st.markdown(f"Current Stage: Level {st.session_state.level} of 3")
+        st.progress(st.session_state.level / 3)
+        st.markdown("---")
+        st.markdown("### 🪜 Level Progression")
+
+        if st.session_state.level == 1:
+            st.info("🔒 Complete Level 1 sketch & check to unlock Level 2.")
+            if st.button("✅ Unlock Level 2"):
+                st.session_state.level = 2; st.rerun()
+        elif st.session_state.level == 2:
+            st.info("🔒 Complete Level 2 ADME check to unlock Level 3.")
+            if st.button("✅ Unlock Level 3"):
+                st.session_state.level = 3; st.rerun()
+        elif st.session_state.level == 3:
+            st.warning("🎯 Level 3 Active: Edit the molecule to solve your flaw!")
+            if not st.session_state.revealed:
+                if st.button("🏆 Finish & Reveal Compound Name"):
+                    st.session_state.revealed = True; st.rerun()
+        if st.button("🔄 Reset Team Progress"):
+            smi = mission["smiles"]
+            st.session_state.current_smiles = smi
+            st.session_state.baseline_props = compute_properties(smi)
+            st.session_state.level = 1
+            st.session_state.revealed = False
+            st.rerun()
+    else:
+        # Free explore: keep your original quick actions
+        st.markdown("---")
+        st.markdown("### 🎯 Quick Actions")
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("💊 Aspirin"):
+                st.session_state.quick_smiles = "CC(=O)OC1=CC=CC=C1C(=O)O"
+                st.session_state.quick_name = "Aspirin"
+        with c2:
+            if st.button("☕ Caffeine"):
+                st.session_state.quick_smiles = "CN1C=NC2=C1C(=O)N(C(=O)N2C)C"
+                st.session_state.quick_name = "Caffeine"
+        c3, c4 = st.columns(2)
+        with c3:
+            if st.button("🍷 Ethanol"):
+                st.session_state.quick_smiles = "CCO"
+                st.session_state.quick_name = "Ethanol"
+        with c4:
+            if st.button("🎲 Random"):
+                n, s = random_molecule()
+                st.session_state.quick_smiles = s
+                st.session_state.quick_name = n
+
     st.markdown("---")
     display_smiles_help()
-    
     st.markdown("---")
-    st.caption("Built with ❤️ by DetectED – Early Disease Detection & AI")
+    st.caption("Built with ❤️ by DetectED")
 
-# ------------------- Session state for history ------------
-if 'history' not in st.session_state:
-    st.session_state.history = []
-if 'current_smiles' not in st.session_state:
-    st.session_state.current_smiles = "CC(=O)OC1=CC=CC=C1C(=O)O"
-if 'quick_smiles' not in st.session_state:
-    st.session_state.quick_smiles = None
+# =========================================================
+#  HEADER
+# =========================================================
+st.markdown('<div class="main-header">🧬 DetectED Bio-Lead R&D Challenge</div>', unsafe_allow_html=True)
+is_team_mode = st.session_state.selected_team in TEAM_MISSIONS
+active_mission = TEAM_MISSIONS[st.session_state.selected_team] if is_team_mode else None
 
-# ------------------- Main input area ---------------------
+# =========================================================
+#  LEVEL 1 SMILES SAMPLE GUIDE
+# =========================================================
+with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
+                 expanded=(is_team_mode and st.session_state.level == 1)):
+    st.markdown("""
+### How Chemical Drawings Work
+1. **Corners & line ends = Carbon atoms.**
+2. **Hydrogens on carbon are hidden.**
+3. **O, N, and their H's are written out** (-OH, -NH2).
+4. **SMILES symbols:** `=` double bond, `#` triple, `( )` branch,
+   matching numbers (`1...1`) = ring, lowercase `c` = aromatic.
+""")
+    ex1, ex2, ex3 = st.columns(3)
+    with ex1:
+        st.markdown("**Sample 1: Chain**"); st.code("CCO")
+        st.image(mol_to_image("CCO", size=(260, 140)), caption="Ethanol")
+    with ex2:
+        st.markdown("**Sample 2: Branch + =O**"); st.code("CC(=O)O")
+        st.image(mol_to_image("CC(=O)O", size=(260, 140)), caption="Acetic Acid")
+    with ex3:
+        st.markdown("**Sample 3: Ring**"); st.code("c1ccccc1O")
+        st.image(mol_to_image("c1ccccc1O", size=(260, 140)), caption="Phenol")
 
-# Check for quick action
+# =========================================================
+#  TEAM MISSION BANNERS
+# =========================================================
+if is_team_mode:
+    st.markdown("---")
+    if st.session_state.level == 1:
+        st.info(f"""
+### 🚩 LEVEL 1: Decode Your Raw Compound ({st.session_state.selected_team})
+**Your Assigned SMILES:** `{active_mission['smiles']}`
+
+Sketch it on your worksheet using the Sample Guide above, then compare to the 2D structure below and click **Unlock Level 2**.
+""")
+    elif st.session_state.level == 2:
+        st.info(f"""
+### 🚩 LEVEL 2: Clinical Viability ({st.session_state.selected_team})
+Inspect the properties and drug-likeness panels. Can it be swallowed as a pill? Reach the brain? Then click **Unlock Level 3**.
+""")
+    elif st.session_state.level == 3:
+        st.warning(f"""
+### 🚩 LEVEL 3: Lead Optimization ({st.session_state.selected_team})
+⚠️ **Flaw:** {active_mission['flaw']}
+
+🎯 **Target:** {active_mission['goal_text']}
+
+Use the ✏️ Draw Structure editor below to fix it, then click **Apply**.
+""")
+    if st.session_state.revealed:
+        st.success(f"""
+### 🏆 R&D COMPLETE — {st.session_state.selected_team}
+* **Compound:** {active_mission['real_name']}
+* **Role:** {active_mission['role']}
+* Prepare your 60-second pitch!
+""")
+
+# =========================================================
+#  QUICK ACTION / INPUT
+# =========================================================
 if st.session_state.quick_smiles:
-    smiles = st.session_state.quick_smiles
-    st.session_state.current_smiles = smiles
+    st.session_state.current_smiles = st.session_state.quick_smiles
     st.session_state.quick_smiles = None
-else:
-    smiles = st.session_state.current_smiles
+smiles = st.session_state.current_smiles
 
-st.markdown("---")
+# =========================================================
+#  INPUT TABS
+# =========================================================
 st.markdown("### ✏️ Draw or Input Your Molecule")
-
 tab1, tab2, tab3 = st.tabs(["✏️ Draw Structure", "⌨️ Type SMILES", "📚 Examples"])
 
-with tab1:
-    st.markdown("**Draw your molecule using the editor below:**")
-    st.markdown("*Click on atoms to add elements, drag to create bonds. Double click 'Apply' when done.*")
-    
-    try:
-        drawn_smiles = st_ketcher(smiles)
-        if drawn_smiles and drawn_smiles != smiles:
-            smiles = drawn_smiles
-            st.session_state.current_smiles = smiles
-            # Check if valid
-            mol_check = Chem.MolFromSmiles(smiles)
-            if mol_check:
-                st.success(f"✅ Molecule drawn successfully! SMILES: `{smiles}`")
+if not is_team_mode:
+    # Free explore: full 3-tab input
+    with tab1:
+        try:
+            drawn = st_ketcher(smiles)
+            if drawn and drawn != smiles and Chem.MolFromSmiles(drawn):
+                st.session_state.current_smiles = drawn
+                st.rerun()
+        except Exception as e:
+            st.error(f"Editor error: {e}")
+    with tab2:
+        manual = st.text_input("SMILES:", value=smiles)
+        if st.button("🔍 Analyze SMILES") and Chem.MolFromSmiles(manual):
+            st.session_state.current_smiles = manual
+            st.rerun()
+    with tab3:
+        examples = {
+            "💊 Aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O",
+            "💊 Ibuprofen": "CC(C)CC1=CC=C(C=C1)C(C)C(=O)O",
+            "💊 Paracetamol": "CC(=O)NC1=CC=C(C=C1)O",
+            "☕ Caffeine": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+            "🧬 Dopamine": "C1=CC(=C(C=C1CCN)O)O",
+            "🧬 Serotonin": "C1=CC2=C(C=C1O)NC=C2CCN",
+        }
+        cols = st.columns(3)
+        for i, (n, s) in enumerate(examples.items()):
+            with cols[i % 3]:
+                if st.button(n, key=f"ex_{i}"):
+                    st.session_state.current_smiles = s
+                    st.rerun()
+else:
+    # Team mode: editor only appears at Level 3
+    if st.session_state.level == 3:
+        st.markdown("### ✏️ Molecular Engineering Editor")
+        drawn = st_ketcher(smiles)
+        if drawn and drawn != smiles:
+            if Chem.MolFromSmiles(drawn):
+                st.session_state.current_smiles = drawn
+                st.rerun()
             else:
-                st.error("⚠️ Invalid structure drawn. Please try again.")
-    except Exception as e:
-        st.error(f"Error loading molecular editor: {str(e)}")
-        st.info("Please make sure 'streamlit-ketcher' is installed: `pip install streamlit-ketcher`")
-
-with tab2:
-    st.markdown("**Enter SMILES string manually:**")
-    manual_smiles = st.text_input("SMILES:", value=smiles)
-    if st.button("🔍 Analyze SMILES"):
-        if manual_smiles.strip():
-            mol_check = Chem.MolFromSmiles(manual_smiles)
-            if mol_check:
-                smiles = manual_smiles
-                st.session_state.current_smiles = smiles
-                st.success(f"✅ Valid SMILES: `{smiles}`")
-            else:
-                st.error("❌ Invalid SMILES string. Please check the format.")
-
-with tab3:
-    st.markdown("**Select from common molecules:**")
-    examples = {
-        "💊 Aspirin (Pain relief)": "CC(=O)OC1=CC=CC=C1C(=O)O",
-        "💊 Ibuprofen (Anti-inflammatory)": "CC(C)CC1=CC=C(C=C1)C(C)C(=O)O",
-        "💊 Paracetamol (Pain relief)": "CC(=O)NC1=CC=C(C=C1)O",
-        "☕ Caffeine (Stimulant)": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
-        "🧪 Penicillin G (Antibiotic)": "CC1(C(=O)N2C(C(=O)NC(CC3=CC=CC=C3)C(=O)O)SC2(C)C)N1C(=O)CC4=CC=CC=C4",
-        "🧬 Dopamine (Neurotransmitter)": "C1=CC(=C(C=C1CCN)O)O",
-        "🧬 Serotonin (Hormone)": "C1=CC2=C(C=C1O)NC=C2CCN",
-        "🍷 Ethanol (Alcohol)": "CCO",
-        "🧪 Morphine (Analgesic)": "CN1CCC23C4C1CC5=C2C(=C(C=C5)O)OC3C(C=C4)O",
-        "🚬 Nicotine (Stimulant)": "CN1CCCC1C2=CN=CC=C2",
-    }
-    
-    cols = st.columns(3)
-    for idx, (name, smi) in enumerate(examples.items()):
-        with cols[idx % 3]:
-            if st.button(name, key=f"ex_{idx}"):
-                smiles = smi
-                st.session_state.current_smiles = smiles
-                st.success(f"Loaded: {name}")
-
-# ------------------- Process the molecule -----------------
-if smiles.strip():
-    mol = Chem.MolFromSmiles(smiles)
-    if mol is None:
-        st.error("❌ Invalid SMILES string. Please check the format and try again.")
-        st.info("💡 Tip: Use the Draw Structure tab or examples dropdown for valid molecules.")
+                st.error("⚠️ Invalid structure. Check atom connections.")
     else:
-        # ---- Get name ----
-        name = get_molecule_name(smiles)
-        pubchem_info = get_molecule_info(smiles)
-        
-        if name:
-            st.markdown(f"## 🧪 {name}")
+        st.info("🔒 Structure editor unlocks at Level 3.")
+
+# =========================================================
+#  ANALYSIS
+# =========================================================
+mol = Chem.MolFromSmiles(st.session_state.current_smiles)
+if mol:
+    props = compute_properties(st.session_state.current_smiles)
+    passed_lip, violations = lipinski_check(props)
+    pubchem_info = get_molecule_info(st.session_state.current_smiles)
+
+    # Name
+    if is_team_mode and not st.session_state.revealed:
+        st.markdown(f"## 🧪 {st.session_state.selected_team} Candidate: [IDENTITY LOCKED]")
+    else:
+        name = get_molecule_name(st.session_state.current_smiles)
+        st.markdown(f"## 🧪 {name if name else 'Unknown compound'}")
+
+    # History
+    if not st.session_state.history or st.session_state.history[-1][0] != st.session_state.current_smiles:
+        st.session_state.history.append((st.session_state.current_smiles, get_molecule_name(st.session_state.current_smiles)))
+
+    # Level 3 live tracker
+    if is_team_mode and st.session_state.level == 3 and st.session_state.baseline_props:
+        base = st.session_state.baseline_props
+        goal_met = active_mission["check_func"](base, props, passed_lip)
+        if goal_met:
+            st.success("🎉 ENGINEERING TARGET ACHIEVED!")
         else:
-            st.markdown("## 🧪 Unknown compound")
+            st.info(f"⏳ Target not met: {active_mission['goal_text']}")
+        d = st.columns(5)
+        d[0].metric("MW", f"{props['Molecular Weight']} Da", delta=round(props['Molecular Weight']-base['Molecular Weight'],2))
+        d[1].metric("LogP", props['LogP (cLogP)'], delta=round(props['LogP (cLogP)']-base['LogP (cLogP)'],2))
+        d[2].metric("TPSA", f"{props['TPSA']} Å²", delta=round(props['TPSA']-base['TPSA'],2), delta_color="inverse")
+        d[3].metric("H-Bond Donors", props['H‑bond Donors'], delta=props['H‑bond Donors']-base['H‑bond Donors'])
+        d[4].metric("Fraction Csp³", f"{props['Fraction Csp3']:.2f}", delta=round(props['Fraction Csp3']-base['Fraction Csp3'],2))
 
-        # Add to history
-        if not st.session_state.history or st.session_state.history[-1][0] != smiles:
-            st.session_state.history.append((smiles, name))
-
-        # ---- Display 2D structure and properties ----
-        img = mol_to_image(smiles)
+    # 2D + properties
+    col_img, col_props = st.columns([1, 1])
+    with col_img:
+        img = mol_to_image(st.session_state.current_smiles)
         if img:
-            col_img, col_props = st.columns([1, 1])
-            with col_img:
-                st.image(img, caption="2D Structure", use_column_width=True)
-                # Download button
-                buffered = BytesIO()
-                img.save(buffered, format="PNG")
-                img_str = base64.b64encode(buffered.getvalue()).decode()
-                href = f'<a href="data:image/png;base64,{img_str}" download="molecule.png" style="color: #4facfe;">⬇️ Download 2D Structure</a>'
-                st.markdown(href, unsafe_allow_html=True)
-                
-                # Show SMILES
-                st.code(f"SMILES: {smiles}", language="text")
-                
-                # PubChem info
-                if pubchem_info:
-                    with st.expander("📋 PubChem Information"):
-                        st.write(f"**Formula:** {pubchem_info['formula']}")
-                        st.write(f"**Molecular Weight:** {pubchem_info['weight']} Da")
-                        st.write(f"**IUPAC Name:** {pubchem_info['iupac']}")
-                        st.write(f"**InChI:** `{pubchem_info['inchi'][:100]}...`")
-                        st.write(f"**InChIKey:** `{pubchem_info['inchikey']}`")
-            
-            with col_props:
-                # ---- Properties ----
-                props = compute_properties(smiles)
-                if props:
-                    st.markdown("### 📊 Molecular Properties")
-                    st.markdown("*Hover over each property for detailed explanation*")
-                    
-                    # Property display with tooltips - using custom CSS for black text
-                    cols = st.columns(2)
-                    with cols[0]:
-                        st.metric("MW", f"{props['Molecular Weight']} Da", 
-                                 help=get_property_explanation("Molecular Weight"))
-                        st.metric("LogP", props["LogP (cLogP)"], 
-                                 help=get_property_explanation("LogP (cLogP)"))
-                        st.metric("H‑bond Donors", props["H‑bond Donors"], 
-                                 help=get_property_explanation("H‑bond Donors"))
-                        st.metric("TPSA", f"{props['TPSA']} Å²", 
-                                 help=get_property_explanation("TPSA"))
-                    with cols[1]:
-                        st.metric("H‑bond Acceptors", props["H‑bond Acceptors"], 
-                                 help=get_property_explanation("H‑bond Acceptors"))
-                        st.metric("Rotatable Bonds", props["Rotatable Bonds"], 
-                                 help=get_property_explanation("Rotatable Bonds"))
-                        st.metric("Heavy Atoms", props['Heavy Atoms'], 
-                                 help=get_property_explanation("Heavy Atoms"))
-                        st.metric("Total Rings", props['Num Rings'], 
-                                 help=get_property_explanation("Num Rings"))
-                    
-                    with st.expander("🔍 Additional Descriptors"):
-                        cols_add = st.columns(2)
-                        with cols_add[0]:
-                            st.metric("Fraction Csp³", f"{props['Fraction Csp3']:.3f}", 
-                                     help=get_property_explanation("Fraction Csp3"))
-                            st.metric("Aromatic Rings", props['Aromatic Rings'], 
-                                     help=get_property_explanation("Aromatic Rings"))
-                        with cols_add[1]:
-                            st.metric("Saturated Rings", props['Saturated Rings'], 
-                                     help=get_property_explanation("Saturated Rings"))
-                            st.metric("Atoms/Bonds", f"{props['Num Atoms']} atoms, {props['Num Bonds']} bonds")
+            st.image(img, caption="Verified 2D Skeletal Structure", use_container_width=True)
+            buffered = BytesIO(); img.save(buffered, format="PNG")
+            b64 = base64.b64encode(buffered.getvalue()).decode()
+            st.markdown(f'<a href="data:image/png;base64,{b64}" download="molecule.png" style="color:#4facfe;">⬇️ Download 2D PNG</a>', unsafe_allow_html=True)
+        st.code(f"SMILES: {st.session_state.current_smiles}", language="text")
+        if pubchem_info:
+            with st.expander("📋 PubChem Information"):
+                st.write(f"**Formula:** {pubchem_info['formula']}")
+                st.write(f"**MW:** {pubchem_info['weight']} Da")
+                st.write(f"**IUPAC:** {pubchem_info['iupac']}")
+                st.write(f"**InChIKey:** `{pubchem_info['inchikey']}`")
 
-        # ---- Lipinski & fun summary ----
-        st.markdown("### 💊 Drug‑likeness Assessment")
-        
-        # Lipinski explanation
+    with col_props:
+        if is_team_mode and st.session_state.level == 1:
+            st.warning("🔒 Properties locked — click Unlock Level 2 in the sidebar.")
+        else:
+            st.markdown("### 📊 Molecular Properties")
+            c1, c2 = st.columns(2)
+            with c1:
+                st.metric("MW", f"{props['Molecular Weight']} Da", help=get_property_explanation("Molecular Weight"))
+                st.metric("LogP", props["LogP (cLogP)"], help=get_property_explanation("LogP (cLogP)"))
+                st.metric("H‑bond Donors", props["H‑bond Donors"], help=get_property_explanation("H‑bond Donors"))
+                st.metric("TPSA", f"{props['TPSA']} Å²", help=get_property_explanation("TPSA"))
+            with c2:
+                st.metric("H‑bond Acceptors", props["H‑bond Acceptors"], help=get_property_explanation("H‑bond Acceptors"))
+                st.metric("Rotatable Bonds", props["Rotatable Bonds"], help=get_property_explanation("Rotatable Bonds"))
+                st.metric("Fraction Csp³", f"{props['Fraction Csp3']:.2f}", help=get_property_explanation("Fraction Csp3"))
+                st.metric("Total Rings", props['Num Rings'], help=get_property_explanation("Num Rings"))
+
+    # Level 2+ clinical
+    if not is_team_mode or st.session_state.level >= 2:
+        st.markdown("### 💊 Drug-likeness Assessment")
         with st.expander("📚 What is Lipinski's Rule of 5?"):
-            st.markdown("""
-            **Lipinski's Rule of 5** is a rule of thumb to evaluate drug-likeness:
-            
-            1. **Molecular Weight** ≤ 500 Da
-            2. **LogP** ≤ 5 (lipophilicity)
-            3. **H-bond Donors** ≤ 5 (NH, OH groups)
-            4. **H-bond Acceptors** ≤ 10 (N, O atoms)
-            
-            **Why it matters:**
-            - Molecules that violate these rules often have poor oral bioavailability
-            - Used in early drug discovery to filter candidates
-            - Not absolute - many approved drugs violate one or more rules
-            
-            **Limitations:**
-            - Doesn't consider synthetic accessibility
-            - Doesn't predict toxicity or efficacy
-            - Some drugs (e.g., antibiotics) intentionally violate rules
-            """)
-        
-        # Display Lipinski results
-        passed, violations = lipinski_check(props)
-        col1, col2 = st.columns([2, 1])
-        with col1:
-            if passed:
-                st.success("✅ **Passes Lipinski Rule of 5** (good oral bioavailability likely).")
-            else:
-                st.warning("⚠️ **Fails Lipinski** – violations:")
-                for v in violations:
-                    st.write(f"  • {v}")
-            st.info(drug_likeness_summary(props))
-        with col2:
-            # Summary badge
-            if passed:
-                st.markdown("""
-                <div style="background-color: #1e3c72; border-radius: 10px; padding: 1rem; text-align: center; color: white;">
-                    <h3 style="color: #4facfe;">✅ Drug-like</h3>
-                </div>
-                """, unsafe_allow_html=True)
-            else:
-                st.markdown(f"""
-                <div style="background-color: #3d1e1e; border-radius: 10px; padding: 1rem; text-align: center; color: white;">
-                    <h3 style="color: #ff6b6b;">⚠️ {len(violations)} Violations</h3>
-                </div>
-                """, unsafe_allow_html=True)
+            st.markdown("MW ≤ 500 · LogP ≤ 5 · H-bond donors ≤ 5 · H-bond acceptors ≤ 10")
+        if passed_lip:
+            st.success("✅ Passes Lipinski Rule of 5.")
+        else:
+            st.warning(f"⚠️ Fails Lipinski: {', '.join(violations)}")
+        st.info(drug_likeness_summary(props))
 
-        # ---- 3D viewer - ORIGINAL WORKING VERSION ----
-        with st.expander("🧬 3D Structure Viewer (Interactive)"):
-            st.markdown("*Drag to rotate, scroll to zoom. The molecule is optimized in 3D space.*")
-            try:
-                import streamlit.components.v1 as components
-                
-                # Use the original working approach from your code
-                mol_h = Chem.AddHs(mol)
-                AllChem.EmbedMolecule(mol_h, randomSeed=42)
-                AllChem.MMFFOptimizeMolecule(mol_h)
-                pdb = Chem.MolToPDBBlock(mol_h)
-                
-                # Create 3D viewer exactly as in your original code
-                viewer = py3Dmol.view(width=400, height=400)
-                viewer.addModel(pdb, "pdb")
-                viewer.setStyle({"stick": {}, "sphere": {"scale": 0.2}})
-                viewer.zoomTo()
-                viewer.spin(False)
-                
-                # Display in Streamlit using the original method
-                viewer_html = viewer._make_html()
-                components.html(viewer_html, height=450, width=450)
-                
-                # Also try stmol as fallback
-                try:
-                    stmol.showmol(
-                        st,
-                        pdb,
-                        width=400,
-                        height=400,
-                        style={"stick": {}, "sphere": {"scale": 0.2}},
-                        zoom=1.2,
-                        spin=False
-                    )
-                except:
-                    pass  # Fallback already handled above
-                
-            except Exception as e:
-                st.error(f"Error displaying 3D structure: {str(e)}")
-                st.info("Make sure you have py3Dmol and stmol installed correctly.")
+        bbb_ok = (props["TPSA"] <= 90) and (1.0 <= props["LogP (cLogP)"] <= 4.0) and (props["Molecular Weight"] <= 450)
+        if bbb_ok:
+            st.success("🧠 Enters brain: high BBB permeability.")
+        else:
+            st.warning("🚧 Blocked from brain: low BBB permeability.")
 
-        # ---- Similarity search (simplified) ----
         with st.expander("🔍 Find Similar Molecules"):
-            st.markdown("**Compare with known drugs using Tanimoto similarity:**")
-            reference_drugs = {
+            refs = {
                 "Aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O",
                 "Ibuprofen": "CC(C)CC1=CC=C(C=C1)C(C)C(=O)O",
                 "Paracetamol": "CC(=O)NC1=CC=C(C=C1)O",
                 "Caffeine": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
                 "Morphine": "CN1CCC23C4C1CC5=C2C(=C(C=C5)O)OC3C(C=C4)O",
             }
-            
-            if mol:
-                fp_current = Chem.RDKFingerprint(mol)
-                similarities = []
-                for drug_name, drug_smi in reference_drugs.items():
-                    drug_mol = Chem.MolFromSmiles(drug_smi)
-                    if drug_mol:
-                        fp_drug = Chem.RDKFingerprint(drug_mol)
-                        sim = Chem.DataStructs.TanimotoSimilarity(fp_current, fp_drug)
-                        similarities.append((drug_name, sim))
-                
-                similarities.sort(key=lambda x: x[1], reverse=True)
-                
-                st.write("**Top 3 most similar drugs in our database:**")
-                for name, sim in similarities[:3]:
-                    st.progress(sim, text=f"{name}: {sim:.2%} similarity")
+            fp = Chem.RDKFingerprint(mol)
+            sims = []
+            for n, s in refs.items():
+                m = Chem.MolFromSmiles(s)
+                if m:
+                    sims.append((n, Chem.DataStructs.TanimotoSimilarity(fp, Chem.RDKFingerprint(m))))
+            sims.sort(key=lambda x: x[1], reverse=True)
+            for n, s in sims[:3]:
+                st.progress(min(max(s, 0.0), 1.0), text=f"{n}: {s:.1%} similarity")
 
-        # ---- Fun fact ----
-        with st.expander("📖 Did you know?"):
-            facts = {
-                "Aspirin": "Aspirin was first synthesized in 1897 and is one of the most widely used medications.",
-                "Ibuprofen": "Ibuprofen was discovered in the 1960s while researching for a new rheumatoid arthritis treatment.",
-                "Caffeine": "Caffeine is the world's most widely consumed psychoactive substance.",
-                "Paracetamol": "Paracetamol is also known as acetaminophen and is used for pain relief and fever.",
-                "Penicillin G": "Penicillin was the first antibiotic discovered by Alexander Fleming in 1928.",
-                "Dopamine": "Dopamine is a neurotransmitter that plays a role in reward and motor control.",
-                "Serotonin": "Serotonin is a neurotransmitter that contributes to well-being and happiness.",
-                "Ethanol": "Ethanol has been consumed by humans for thousands of years and is produced by fermentation.",
-                "Morphine": "Morphine is one of the oldest known painkillers, isolated from opium in 1804.",
-                "Nicotine": "Nicotine is named after Jean Nicot, who introduced tobacco to France in the 16th century.",
-            }
-            if name and name in facts:
-                st.write(f"🧪 **{name}:** {facts[name]}")
-            else:
-                st.write("🧪 This molecule is part of our teaching collection – explore its properties!")
-                if pubchem_info and pubchem_info['iupac'] != 'N/A':
-                    st.write(f"📌 IUPAC Name: {pubchem_info['iupac']}")
+    # 3D viewer (your original working approach)
+    with st.expander("🧬 3D Structure Viewer (Interactive)"):
+        try:
+            mh = Chem.AddHs(mol)
+            AllChem.EmbedMolecule(mh, randomSeed=42)
+            AllChem.MMFFOptimizeMolecule(mh)
+            pdb = Chem.MolToPDBBlock(mh)
+            viewer = py3Dmol.view(width=400, height=400)
+            viewer.addModel(pdb, "pdb")
+            viewer.setStyle({"stick": {}, "sphere": {"scale": 0.2}})
+            viewer.zoomTo()
+            components.html(viewer._make_html(), height=450, width=450)
+        except Exception as e:
+            st.error(f"3D viewer error: {e}")
 
-        # ---- Export options ----
-        with st.expander("💾 Export Data"):
-            st.markdown("**Export molecular data:**")
-            col1, col2, col3 = st.columns(3)
-            
-            with col1:
-                # SMILES download
-                st.download_button(
-                    label="📋 Download SMILES",
-                    data=smiles,
-                    file_name=f"{name if name else 'molecule'}.smi",
-                    mime="text/plain"
-                )
-            
-            with col2:
-                # Properties as CSV
-                if props:
-                    import pandas as pd
-                    df = pd.DataFrame([props])
-                    csv = df.to_csv(index=False)
-                    st.download_button(
-                        label="📊 Download Properties (CSV)",
-                        data=csv,
-                        file_name=f"{name if name else 'molecule'}_properties.csv",
-                        mime="text/csv"
-                    )
-            
-            with col3:
-                # SDF download
-                if mol:
-                    sdf = Chem.MolToMolBlock(mol)
-                    st.download_button(
-                        label="🧪 Download SDF",
-                        data=sdf,
-                        file_name=f"{name if name else 'molecule'}.sdf",
-                        mime="chemical/x-mdl-sdfile"
-                    )
+    # Did you know?
+    with st.expander("📖 Did you know?"):
+        facts = {
+            "Aspirin": "First synthesized in 1897; one of the most widely used medications.",
+            "Ibuprofen": "Discovered in the 1960s during rheumatoid arthritis research.",
+            "Caffeine": "World's most widely consumed psychoactive substance.",
+            "Dopamine": "A neurotransmitter involved in reward and motor control.",
+            "Serotonin": "Contributes to well-being and happiness.",
+            "Ethanol": "Produced by fermentation for thousands of years.",
+            "Morphine": "One of the oldest painkillers, isolated from opium in 1804.",
+            "Nicotine": "Named after Jean Nicot, who introduced tobacco to France.",
+        }
+        n = get_molecule_name(st.session_state.current_smiles)
+        if n in facts:
+            st.write(f"🧪 **{n}:** {facts[n]}")
+        else:
+            st.write("🧪 Explore its properties!")
 
-        # ---- Interactive Quiz ----
-        with st.expander("🧠 Interactive Quiz"):
-            st.markdown("**Test your molecular knowledge:**")
-            
-            quiz_options = [
-                "What does LogP measure?",
-                "What is the Lipinski limit for H-bond donors?",
-                "What does TPSA stand for?",
-            ]
-            
-            quiz_answers = {
+    # Export
+    with st.expander("💾 Export Data"):
+        c1, c2, c3 = st.columns(3)
+        n = get_molecule_name(st.session_state.current_smiles) or "molecule"
+        with c1:
+            st.download_button("📋 Download SMILES", data=st.session_state.current_smiles,
+                               file_name=f"{n}.smi", mime="text/plain")
+        with c2:
+            df = pd.DataFrame([props])
+            st.download_button("📊 Properties (CSV)", data=df.to_csv(index=False),
+                               file_name=f"{n}_properties.csv", mime="text/csv")
+        with c3:
+            st.download_button("🧪 Download SDF", data=Chem.MolToMolBlock(mol),
+                               file_name=f"{n}.sdf", mime="chemical/x-mdl-sdfile")
+
+    # Quiz
+    with st.expander("🧠 Interactive Quiz"):
+        q = st.selectbox("Question:", ["What does LogP measure?",
+                                       "Lipinski limit for H-bond donors?",
+                                       "What does TPSA stand for?"])
+        if st.button("Show Answer"):
+            answers = {
                 "What does LogP measure?": "Lipophilicity (fat-liking ability)",
-                "What is the Lipinski limit for H-bond donors?": "≤ 5 donors",
+                "Lipinski limit for H-bond donors?": "≤ 5 donors",
                 "What does TPSA stand for?": "Topological Polar Surface Area",
             }
-            
-            selected_quiz = st.selectbox("Choose a quiz question:", quiz_options)
-            if st.button("Show Answer"):
-                st.info(f"**Answer:** {quiz_answers[selected_quiz]}")
-            
-            if st.button("🎲 Random Drug Fact"):
-                facts_list = [
-                    "Penicillin was discovered by accident in 1928 when Alexander Fleming noticed mold killing bacteria.",
-                    "Aspirin's chemical name is acetylsalicylic acid.",
-                    "Caffeine is found in coffee, tea, and chocolate.",
-                    "The molecular formula of ethanol is C₂H₅OH.",
-                    "Dopamine is involved in the brain's reward system.",
-                    "Paracetamol was discovered in 1877.",
-                    "Morphine is still used as a powerful painkiller in hospitals.",
-                ]
-                st.success(random.choice(facts_list))
+            st.info(f"**Answer:** {answers[q]}")
 
-# ---- History section ----
+# =========================================================
+#  HISTORY
+# =========================================================
 st.markdown("---")
 st.markdown("### 📜 Recent Molecules")
-
 if st.session_state.history:
     cols = st.columns(min(len(st.session_state.history), 5))
-    for idx, (smi, name) in enumerate(st.session_state.history[-5:]):
-        display_name = name if name else f"Mol {idx+1}"
-        with cols[idx % len(cols)]:
-            if st.button(f"{display_name}", key=f"hist_{idx}"):
-                st.session_state.current_smiles = smi
+    for i, (s, n) in enumerate(st.session_state.history[-5:]):
+        with cols[i % len(cols)]:
+            if st.button(n or f"Mol {i+1}", key=f"h_{i}"):
+                st.session_state.current_smiles = s
                 st.rerun()
-    
-    if st.button("🗑️ Clear History", key="clear_history"):
+    if st.button("🗑️ Clear History"):
         st.session_state.history = []
         st.rerun()
 else:
-    st.write("No molecules viewed yet. Start exploring!")
+    st.write("No molecules viewed yet.")
 
-# ---- Footer ----
+# =========================================================
+#  FOOTER
+# =========================================================
 st.markdown("---")
 st.markdown("""
-<div style="text-align: center; color: #888; padding: 1rem;">
-    <p>🧬 DetectED Molecule Explorer v2.0 | Built with Streamlit, RDKit, and ❤️</p>
-    <p style="font-size: 0.8rem;">For educational purposes in cheminformatics and AI</p>
+<div style="text-align:center; color:#888; padding:1rem;">
+    <p>🧬 DetectED Molecule Explorer v3.0 | Team R&D + Free Explore</p>
 </div>
 """, unsafe_allow_html=True)
