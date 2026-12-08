@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit.components.v1 as components
 
 # =========================================================
-#  TEAM MISSION DATA
+#  TEAM MISSION DATA (with hints + goal_short + theme color)
 # =========================================================
 TEAM_MISSIONS = {
     "Team A": {
@@ -22,11 +22,19 @@ TEAM_MISSIONS = {
         "real_name": "Dopamine",
         "flaw": "Too water-soluble (polar) to cross the Blood-Brain Barrier passively.",
         "goal_text": "Increase LogP by at least +0.60 AND lower TPSA below 60 Å² (keep 0 Lipinski violations).",
+        "goal_short": "LogP Δ ≥ +0.60 · TPSA < 60 · 0 Lipinski violations",
         "check_func": lambda base, curr, pass_lip: (
             (curr["LogP (cLogP)"] - base["LogP (cLogP)"]) >= 0.60
             and curr["TPSA"] < 60 and pass_lip
         ),
         "role": "Key brain neurotransmitter controlling movement, motivation, and reward.",
+        "hint": (
+            "Your LogP is too low (0.6) because of the two **-OH groups** on the ring — "
+            "they're very water-loving. **Try replacing one -OH with -OCH₃ (methoxy)** "
+            "or **removing one -OH entirely**. Both make the molecule greasier (LogP ↑) "
+            "and less polar (TPSA ↓). Don't add any new N or O atoms — that would raise TPSA."
+        ),
+        "color": "#6a5acd",
     },
     "Team B": {
         "division": "Pain & Inflammation Division",
@@ -34,8 +42,16 @@ TEAM_MISSIONS = {
         "real_name": "Aspirin",
         "flaw": "Structure is completely flat (Fraction Csp³ = 0.11), limiting how well it fits 3D enzyme pockets.",
         "goal_text": "Add saturated carbons or rings to raise Fraction Csp³ above 0.25 (keep 0 Lipinski violations).",
+        "goal_short": "Fraction Csp³ > 0.25 · 0 Lipinski violations",
         "check_func": lambda base, curr, pass_lip: (curr["Fraction Csp3"] > 0.25 and pass_lip),
         "role": "Widely used anti-inflammatory and blood-thinning medication.",
+        "hint": (
+            "Your Fraction Csp³ is too low (0.11) because almost every carbon is in a flat "
+            "aromatic ring or a C=O. **Try adding a saturated ring (e.g., a cyclohexane)** "
+            "or **a -CH₂-CH₂- chain** somewhere off the ring. Saturated carbons are 3D, "
+            "so they raise Csp³ without changing LogP much."
+        ),
+        "color": "#ff6b35",
     },
     "Team C": {
         "division": "CNS Stimulant Division",
@@ -43,10 +59,18 @@ TEAM_MISSIONS = {
         "real_name": "Caffeine",
         "flaw": "Has 0 Hydrogen Bond Donors, which limits how tightly it anchors to target receptors.",
         "goal_text": "Modify the structure to add at least 2 H-Bond Donors while keeping Molecular Weight under 260 Da.",
+        "goal_short": "H-bond donors ≥ 2 · MW < 260 · 0 Lipinski violations",
         "check_func": lambda base, curr, pass_lip: (
             curr["H‑bond Donors"] >= 2 and curr["Molecular Weight"] < 260 and pass_lip
         ),
         "role": "Central nervous system stimulant that blocks adenosine sleep receptors.",
+        "hint": (
+            "Your molecule has **zero H-bond donors** — there are no -OH or -NH groups. "
+            "**Try adding a single -OH or -NH₂ group** to one of the ring carbons. "
+            "One -OH gives you 1 donor; two gives you 2 (your target). "
+            "But keep MW under 260 — you only have ~26 Da of room, so add small groups."
+        ),
+        "color": "#00b894",
     },
     "Team D": {
         "division": "Analgesics Division",
@@ -54,10 +78,18 @@ TEAM_MISSIONS = {
         "real_name": "Ibuprofen",
         "flaw": "Too greasy (LogP > 3.5), making it dissolve poorly in water and bloodstream plasma.",
         "goal_text": "Add polar atoms (-OH, -NH2, or =O) to lower LogP below 2.50 while keeping TPSA ≤ 90 Å².",
+        "goal_short": "LogP < 2.50 · TPSA ≤ 90 · 0 Lipinski violations",
         "check_func": lambda base, curr, pass_lip: (
             curr["LogP (cLogP)"] < 2.50 and curr["TPSA"] <= 90 and pass_lip
         ),
         "role": "Non-steroidal anti-inflammatory drug (NSAID) used for pain and fever.",
+        "hint": (
+            "Your LogP is too high (> 3.5) because of the **greasy isobutyl group** "
+            "(the -CH₂-CH(CH₃)₂ branch) and the **benzene ring**. "
+            "**Try adding a polar group like -OH or -NH₂** to the ring or the chain, "
+            "or **replace one -CH₃ with -OH**. That lowers LogP and keeps TPSA under 90."
+        ),
+        "color": "#e74c3c",
     },
     "Team E": {
         "division": "Mood & Sleep Division",
@@ -65,14 +97,128 @@ TEAM_MISSIONS = {
         "real_name": "Serotonin",
         "flaw": "Breaks down too quickly in the body and struggles to cross into the brain efficiently.",
         "goal_text": "Increase Molecular Weight by +25 to +80 Da and increase Rotatable Bonds by at least +1 (keep 0 Lipinski violations).",
+        "goal_short": "MW Δ +25 to +80 · Rotatable bonds Δ ≥ +1 · 0 Lipinski violations",
         "check_func": lambda base, curr, pass_lip: (
             25 <= (curr["Molecular Weight"] - base["Molecular Weight"]) <= 80
             and (curr["Rotatable Bonds"] - base["Rotatable Bonds"]) >= 1
             and pass_lip
         ),
         "role": "Neurotransmitter regulating mood, sleep cycles, and digestion.",
+        "hint": (
+            "Your molecule is too small and too rigid (MW 176, 1 rotatable bond). "
+            "**Try adding a short -CH₂-CH₂- chain** or **a small saturated ring** "
+            "somewhere on the structure. Each -CH₂- adds ~14 Da and one rotatable bond. "
+            "You need +25 to +80 Da and +1 rotatable bond, so a 2–4 carbon chain works."
+        ),
+        "color": "#f39c12",
     },
 }
+
+# =========================================================
+#  DR. MOLECULE — MASCOT SYSTEM
+# =========================================================
+DR_LINES = {
+    # (team, level) -> message
+    ("Team A", 1): "I'm Dr. Molecule! That SMILES you've got? It's hiding a secret. Sketch it, then hit Reveal. No peeking!",
+    ("Team B", 1): "Heads up, Team B — your molecule is *flat as a pancake*. Sketch it first, then we'll talk about why that matters.",
+    ("Team C", 1): "Team C! Your compound is a sneaky little stimulant. Draw it out — I'll wait.",
+    ("Team D", 1): "Team D, your molecule is *greasy*. Literally. Sketch it and let's see what we're dealing with.",
+    ("Team E", 1): "Team E! Your molecule is a mood-maker. Draw it carefully — every bond matters.",
+    ("_", 1): "Pick a team in the sidebar and I'll spill the structural tea. 😎",
+
+    ("Team A", 2): "LogP 0.6? That's *way* too watery for the brain's fat barrier. Diagnose it, then we fix it.",
+    ("Team B", 2): "Fraction Csp³ 0.11? Your molecule is flatter than a pancake. Diagnose the BBB rule and let's go.",
+    ("Team C", 2): "Zero H-bond donors? Your molecule has no *grip*. Figure out which property is failing, then we engineer.",
+    ("Team D", 2): "LogP above 3.5? That's greasy enough to slide off a plate. Diagnose which BBB property fails.",
+    ("Team E", 2): "Your molecule's too small to survive the bloodstream. Diagnose first — then we bulk it up.",
+    ("_", 2): "Predict first, then diagnose. That's how real scientists work. 🔬",
+
+    ("Team A", 3): "Two -OH groups are your enemy. Swap one for -OCH₃ and watch that LogP climb. You've got this!",
+    ("Team B", 3): "You need 3D carbons. Add a saturated ring or chain — anything with single bonds. Go!",
+    ("Team C", 3): "Add an -OH or -NH₂ group. Two donors is the target. But watch that MW ceiling!",
+    ("Team D", 3): "Add a polar group — -OH, -NH₂, or =O — and that greasy LogP will drop. Make it happen!",
+    ("Team E", 3): "Add a 2-4 carbon chain. Each -CH₂- adds 14 Da and a rotatable bond. Bulk it up!",
+    ("_", 3): "Time to engineer. Open the hint if you're stuck — no shame in it. 🛠️",
+}
+DR_SUCCESS = {
+    "Team A": "🎉 THAT'S IT! You made dopamine brain-permeable. LogP up, TPSA down — textbook medicinal chemistry!",
+    "Team B": "🎉 FLAT NO MORE! Your molecule has 3D character. Enzymes are going to *love* this fit.",
+    "Team C": "🎉 TWO DONORS! Your molecule finally has grip. Receptors, meet your match.",
+    "Team D": "🎉 LESS GREASY! LogP under 2.50 and TPSA still ≤ 90. This is a real drug candidate now.",
+    "Team E": "🎉 BULKED UP! More mass, more rotatable bonds, same Lipinski compliance. Beautiful.",
+    "_": "🎉 TARGET ACHIEVED! You did real medicinal chemistry today.",
+}
+DR_FAIL = {
+    "Team A": "Not yet — TPSA still too high or LogP not up enough. Remove another polar group!",
+    "Team B": "Not yet — Csp³ still too low. Add more single-bonded carbons!",
+    "Team C": "Not yet — need at least 2 donors and MW under 260. Add an -OH or -NH₂!",
+    "Team D": "Not yet — LogP still too high or TPSA over 90. Add another polar group!",
+    "Team E": "Not yet — need +25 to +80 Da and at least +1 rotatable bond. Add more -CH₂- units!",
+    "_": "Not quite — check the target and try again. I believe in you!",
+}
+
+TEAM_COLORS = {k: v["color"] for k, v in TEAM_MISSIONS.items()}
+TEAM_COLORS["_"] = "#4facfe"
+
+def mascot_sidebar(team, level, message=None):
+    """Render Dr. Molecule in the sidebar with a speech bubble."""
+    color = TEAM_COLORS.get(team if team in TEAM_COLORS else "_", "#4facfe")
+    if message is None:
+        message = DR_LINES.get((team, level), DR_LINES.get(("_", level), "Let's do some chemistry!"))
+    st.sidebar.markdown(f"""
+    <div style="
+        background: linear-gradient(135deg, {color}22, {color}11);
+        border: 2px solid {color};
+        border-radius: 16px;
+        padding: 1rem;
+        margin: 0.5rem 0;
+        box-shadow: 0 0 20px {color}44;
+    ">
+        <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem;">
+            <div style="
+                font-size: 2.5rem;
+                animation: float 2s ease-in-out infinite;
+                filter: drop-shadow(0 4px 6px {color}66);
+            ">🧪</div>
+            <div>
+                <div style="color: white; font-weight: bold; font-size: 1.05rem;">Dr. Molecule</div>
+                <div style="color: {color}; font-size: 0.75rem;">Lab Mascot · PhD in Sass</div>
+            </div>
+        </div>
+        <div style="
+            color: white;
+            font-size: 0.9rem;
+            line-height: 1.4;
+            border-left: 3px solid {color};
+            padding-left: 0.6rem;
+        ">{message}</div>
+    </div>
+    <style>
+        @keyframes float {{
+            0%, 100% {{ transform: translateY(0px); }}
+            50% {{ transform: translateY(-6px); }}
+        }}
+    </style>
+    """, unsafe_allow_html=True)
+
+def mascot_inline(team, message, mood="neutral"):
+    """Render Dr. Molecule inline in the main area."""
+    color = TEAM_COLORS.get(team if team in TEAM_COLORS else "_", "#4facfe")
+    mood_emoji = {"happy": "🎉", "sad": "😅", "excited": "🤩", "neutral": "🧪", "thinking": "🤔"}.get(mood, "🧪")
+    st.markdown(f"""
+    <div style="
+        display: flex; align-items: flex-start; gap: 0.75rem;
+        background: linear-gradient(135deg, {color}22, {color}08);
+        border: 2px solid {color}88;
+        border-radius: 14px; padding: 0.9rem 1.1rem; margin: 0.75rem 0;
+    ">
+        <div style="font-size: 2rem; flex-shrink: 0;">{mood_emoji}</div>
+        <div>
+            <div style="color: {color}; font-weight: bold; font-size: 0.9rem;">Dr. Molecule</div>
+            <div style="color: white; font-size: 0.95rem; line-height: 1.4;">{message}</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
 
 # =========================================================
 #  HELPERS
@@ -197,7 +343,7 @@ def display_smiles_help():
     """)
 
 # =========================================================
-#  PAGE CONFIG + CSS  (all metric text forced black)
+#  PAGE CONFIG + CSS
 # =========================================================
 st.set_page_config(page_title="🧬 DetectED Bio-Lead R&D Lab", layout="wide")
 st.markdown("""
@@ -211,7 +357,6 @@ st.markdown("""
     }
     .stMarkdown, .stText, .stInfo, .stSuccess, .stWarning, .stError { color: white !important; }
 
-    /* ---- Metric cards: white bg, black text everywhere inside ---- */
     .stMetric {
         background-color: white !important;
         border-radius: 8px;
@@ -219,20 +364,11 @@ st.markdown("""
         margin: 0.2rem 0;
         box-shadow: 0 2px 4px rgba(0,0,0,0.1);
     }
-    .stMetric,
-    .stMetric *,
-    .stMetric p,
-    .stMetric span,
-    .stMetric div,
-    .stMetric label,
-    div[data-testid="stMetric"],
-    div[data-testid="stMetric"] *,
-    div[data-testid="stMetricLabel"],
-    div[data-testid="stMetricLabel"] *,
-    div[data-testid="stMetricValue"],
-    div[data-testid="stMetricValue"] *,
-    div[data-testid="stMetricDelta"],
-    div[data-testid="stMetricDelta"] * {
+    .stMetric, .stMetric *, .stMetric p, .stMetric span, .stMetric div, .stMetric label,
+    div[data-testid="stMetric"], div[data-testid="stMetric"] *,
+    div[data-testid="stMetricLabel"], div[data-testid="stMetricLabel"] *,
+    div[data-testid="stMetricValue"], div[data-testid="stMetricValue"] *,
+    div[data-testid="stMetricDelta"], div[data-testid="stMetricDelta"] * {
         color: #000000 !important;
     }
     div[data-testid="stMetricDelta"] svg { color: inherit !important; }
@@ -260,7 +396,7 @@ defaults = {
     "structure_revealed": False,
     "pred_pill": "— select —", "pred_bbb": "— select —",
     "diag_correct": False, "diag_prop": "— select —",
-    "l3_step": 0,
+    "l3_step": 0, "celebrated": False,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -291,6 +427,7 @@ with st.sidebar:
         st.session_state.diag_correct = False
         st.session_state.diag_prop = "— select —"
         st.session_state.l3_step = 0
+        st.session_state.celebrated = False
         if team_choice in TEAM_MISSIONS:
             smi = TEAM_MISSIONS[team_choice]["smiles"]
             st.session_state.current_smiles = smi
@@ -351,6 +488,7 @@ with st.sidebar:
             st.session_state.diag_correct = False
             st.session_state.diag_prop = "— select —"
             st.session_state.l3_step = 0
+            st.session_state.celebrated = False
             st.rerun()
     else:
         st.markdown("---")
@@ -375,6 +513,13 @@ with st.sidebar:
                 st.session_state.quick_smiles = s
                 st.session_state.quick_name = n
 
+    # ===== DR. MOLECULE (sidebar, always visible) =====
+    st.markdown("---")
+    mascot_sidebar(
+        st.session_state.selected_team if st.session_state.selected_team in TEAM_MISSIONS else "_",
+        st.session_state.level,
+    )
+
     st.markdown("---")
     display_smiles_help()
     st.markdown("---")
@@ -388,7 +533,7 @@ is_team_mode = st.session_state.selected_team in TEAM_MISSIONS
 active_mission = TEAM_MISSIONS[st.session_state.selected_team] if is_team_mode else None
 
 # =========================================================
-#  LEVEL 1 SMILES SAMPLE GUIDE (expanded)
+#  LEVEL 1 SMILES SAMPLE GUIDE
 # =========================================================
 with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
                  expanded=(is_team_mode and st.session_state.level == 1)):
@@ -413,7 +558,6 @@ with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
         safe_image(mol_to_image("c1ccccc1O", size=(260, 140)), caption="Phenol")
 
     st.markdown("#### 🧪 Examples Similar to Your Team Molecules")
-    st.caption("These mirror the functional groups your teams will decode and edit.")
     more_examples = [
         ("CC(C)C", "Branched chain (isobutane) — ( ) = branch"),
         ("CCN", "Ethylamine — trailing N = amine (like dopamine/serotonin)"),
@@ -434,7 +578,7 @@ with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
 #### 🧭 Cheat Sheet: Reading Your Team's SMILES
 - **`C1=CC(...)C=C1...`** → 6-membered aromatic ring with side chain
 - **`CCN` at the end** → 2-carbon chain ending in amine (`-CH₂-CH₂-NH₂`)
-- **`O` and `N` standing alone** → -OH or -NH₂ groups (H-bond donors/acceptors)
+- **`O` and `N` standing alone** → -OH or -NH₂ groups
 - **`C(=O)O`** → carboxylic acid (`-COOH`)
 - **`C(=O)O` + another `O`** → ester (`-COO-`)
 - **`( )`** → branch off main chain
@@ -442,7 +586,7 @@ with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
 """)
 
 # =========================================================
-#  TEAM MISSION BANNERS
+#  TEAM MISSION BANNERS + DR. MOLECULE INLINE
 # =========================================================
 if is_team_mode:
     st.markdown("---")
@@ -451,33 +595,62 @@ if is_team_mode:
 ### 🚩 LEVEL 1: Decode Your Raw Compound ({st.session_state.selected_team})
 **Your Assigned SMILES:** `{active_mission['smiles']}`
 
-**Step 1 — Sketch it.** Use the Sample Guide above to draw this molecule on your worksheet. Don't peek yet!
-
-**Step 2 — Check it.** When ready, scroll down and click **🔓 Reveal Verified 2D Structure**.
-
+**Step 1 — Sketch it.** Use the Sample Guide above to draw this molecule on your worksheet.
+**Step 2 — Check it.** Click **🔓 Reveal Verified 2D Structure** below.
 **Step 3 — Unlock.** Once compared, click **✅ Unlock Level 2** in the sidebar.
 """)
+        mascot_inline(
+            st.session_state.selected_team,
+            "Psst — no peeking at the 2D structure until you've sketched it! Trust me, it's more fun that way. 🎨",
+            "thinking",
+        )
     elif st.session_state.level == 2:
         st.info(f"""
 ### 🚩 LEVEL 2: Clinical Viability ({st.session_state.selected_team})
-**Step 1 — Predict.** Can it be swallowed? Can it reach the brain? Lock in your guesses below.
-
-**Step 2 — Diagnose.** After seeing the numbers, identify which property fails the BBB rule.
-
+**Step 1 — Predict.** Can it be swallowed? Can it reach the brain?
+**Step 2 — Diagnose.** After seeing the numbers, identify which property fails.
 **Step 3 — Unlock.** Only then can you proceed to Level 3.
 """)
+        mascot_inline(
+            st.session_state.selected_team,
+            "Look at the structure. Does it *look* like it can cross the brain's fatty barrier? Make your call before I show you the numbers! 🔮",
+            "thinking",
+        )
     elif st.session_state.level == 3:
         st.warning(f"""
-### 🚩 LEVEL 3: Lead Optimization — Multi-Step Engineering ({st.session_state.selected_team})
+### 🚩 LEVEL 3: Lead Optimization ({st_session_state.selected_team if 'session_state' in dir() else st.session_state.selected_team})
 ⚠️ **Flaw:** {active_mission['flaw']}
 
 🎯 **Target:** {active_mission['goal_text']}
-
-**Complete all 3 steps to unlock the reveal:**
-1. Diagnose the failing property
-2. Engineer a fix using the editor
-3. Verify the target is met
 """)
+        with st.expander("💡 Need a hint? Open the structural recipe", expanded=False):
+            st.markdown(active_mission["hint"])
+            st.markdown("""
+---
+**How to use the editor below:**
+1. Click the **✏️ Draw Structure** tab.
+2. Use the toolbar to **add atoms** (click a bond, pick O or N) or **delete** (select and press Delete).
+3. Click **Apply** inside the drawing box when done.
+4. Watch the **Δ metrics** update below — green means moving toward the target.
+""")
+        with st.expander("📐 Structure → Property cheat sheet"):
+            st.markdown("""
+| If you want to… | Do this structurally | Affects |
+|---|---|---|
+| **Raise LogP** (more greasy) | Remove -OH / -NH₂, or add -CH₃ / benzene | LogP ↑, TPSA ↓ |
+| **Lower LogP** (less greasy) | Add -OH / -NH₂ / =O | LogP ↓, TPSA ↑ |
+| **Lower TPSA** | Remove N or O atoms, or cap -OH as -OCH₃ | TPSA ↓ |
+| **Raise Fraction Csp³** | Add saturated rings or chains | Csp³ ↑ |
+| **Add H-bond donors** | Add -OH or -NH₂ | donors ↑, TPSA ↑ |
+| **Add rotatable bonds** | Add -CH₂- chains | rot. bonds ↑, MW ↑ |
+| **Add molecular weight** | Add -CH₂- (~14 Da) or -CH₃ (~15 Da) | MW ↑ |
+""")
+        mascot_inline(
+            st.session_state.selected_team,
+            "Time to engineer! Open the hint if you're stuck. I'm rooting for you. 🛠️",
+            "excited",
+        )
+
     if st.session_state.revealed:
         st.success(f"""
 ### 🏆 R&D COMPLETE — {st.session_state.selected_team}
@@ -485,6 +658,11 @@ if is_team_mode:
 * **Role:** {active_mission['role']}
 * Prepare your 60-second pitch!
 """)
+        mascot_inline(
+            st.session_state.selected_team,
+            DR_SUCCESS.get(st.session_state.selected_team, DR_SUCCESS["_"]),
+            "happy",
+        )
 
 # =========================================================
 #  QUICK ACTION / INPUT
@@ -562,13 +740,19 @@ if mol:
             (st.session_state.current_smiles, get_molecule_name(st.session_state.current_smiles))
         )
 
-    # Level 3 multi-step tracker
+    # ===== LEVEL 3 TRACKER WITH DR. MOLECULE REACTIONS =====
     if is_team_mode and st.session_state.level == 3 and st.session_state.baseline_props:
         base = st.session_state.baseline_props
         goal_met = active_mission["check_func"](base, props, passed_lip)
 
         if goal_met and st.session_state.l3_step < 3:
             st.session_state.l3_step = 3
+
+        # Celebration on first success
+        if goal_met and not st.session_state.celebrated:
+            st.session_state.celebrated = True
+            st.balloons()
+            st.snow()
 
         step_cols = st.columns(3)
         step_cols[0].metric("Step 1: Diagnose", "✅" if st.session_state.l3_step >= 1 else "⏳")
@@ -577,8 +761,19 @@ if mol:
 
         if goal_met:
             st.success("🎉 ENGINEERING TARGET ACHIEVED!")
+            mascot_inline(
+                st.session_state.selected_team,
+                DR_SUCCESS.get(st.session_state.selected_team, DR_SUCCESS["_"]),
+                "happy",
+            )
         else:
             st.info(f"⏳ Target not met: {active_mission['goal_text']}")
+            st.caption(f"🎯 {active_mission['goal_short']}")
+            mascot_inline(
+                st.session_state.selected_team,
+                DR_FAIL.get(st.session_state.selected_team, DR_FAIL["_"]),
+                "sad",
+            )
 
         d = st.columns(5)
         d[0].metric("MW", f"{props['Molecular Weight']} Da",
@@ -643,9 +838,7 @@ if mol:
                 st.metric("Fraction Csp³", f"{props['Fraction Csp3']:.2f}", help=get_property_explanation("Fraction Csp3"))
                 st.metric("Total Rings", props['Num Rings'], help=get_property_explanation("Num Rings"))
 
-    # =========================================================
-    #  LEVEL 2: PREDICT + DIAGNOSE GATE
-    # =========================================================
+    # LEVEL 2 PREDICT + DIAGNOSE
     if is_team_mode and st.session_state.level == 2:
         st.markdown("---")
         st.markdown("### 🔮 Step 1: Make Your Prediction")
@@ -735,15 +928,9 @@ if mol:
                     elif diagnosis in culprits:
                         val = props[diagnosis]
                         rule = bbb_rule[diagnosis][0]
-                        st.success(
-                            f"✅ Correct — **{diagnosis}** = {val}. Rule requires {rule}. "
-                            f"This is why it can't reach the brain."
-                        )
+                        st.success(f"✅ Correct — **{diagnosis}** = {val}. Rule requires {rule}.")
                     else:
-                        st.warning(
-                            f"❌ Not quite. **{diagnosis}** is within range. "
-                            f"Compare each number to the BBB rule."
-                        )
+                        st.warning(f"❌ Not quite. **{diagnosis}** is within range. Compare each number to the BBB rule.")
 
         with st.expander("🔍 Find Similar Molecules"):
             refs = {
@@ -848,6 +1035,6 @@ else:
 st.markdown("---")
 st.markdown("""
 <div style="text-align:center; color:#888; padding:1rem;">
-    <p>🧬 DetectED Molecule Explorer v3.2 | Team R&D + Free Explore</p>
+    <p>🧬 DetectED Molecule Explorer v3.3 | Team R&D + Dr. Molecule</p>
 </div>
 """, unsafe_allow_html=True)
