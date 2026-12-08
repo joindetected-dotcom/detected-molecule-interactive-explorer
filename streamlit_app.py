@@ -480,7 +480,7 @@ if mol:
     with col_img:
         img = mol_to_image(st.session_state.current_smiles)
         if img:
-            st.image(img, caption="Verified 2D Skeletal Structure", use_container_width=True)
+            st.image(img, caption="Verified 2D Skeletal Structure")
             buffered = BytesIO(); img.save(buffered, format="PNG")
             b64 = base64.b64encode(buffered.getvalue()).decode()
             st.markdown(f'<a href="data:image/png;base64,{b64}" download="molecule.png" style="color:#4facfe;">⬇️ Download 2D PNG</a>', unsafe_allow_html=True)
