@@ -716,20 +716,18 @@ if mol:
                     st.session_state.diag_correct = True
                 else:
                     culprits = [k for k, (_, ok) in bbb_rule.items() if not ok]
+                    options = ["— select —"] + list(bbb_rule.keys())
+                    current = st.session_state.diag_prop if st.session_state.diag_prop in options else "— select —"
                     diagnosis = st.radio(
                         "The molecule fails the BBB rule. Which property is out of range? "
                         "(Rule: TPSA ≤ 90, LogP 1.0–4.0, MW ≤ 450)",
-                        ["— select —"] + list(bbb_rule.keys()),
+                        options,
                         key="diag_radio",
-                        index=["— select —"] + list(bbb_rule.keys()).index(st.session_state.diag_prop) + 1
-                        if st.session_state.diag_prop in bbb_rule else 0,
+                        index=options.index(current),
                     )
                     if diagnosis != st.session_state.diag_prop:
                         st.session_state.diag_prop = diagnosis
-                        if diagnosis in culprits:
-                            st.session_state.diag_correct = True
-                        else:
-                            st.session_state.diag_correct = False
+                        st.session_state.diag_correct = diagnosis in culprits
                         st.rerun()
 
                     if diagnosis == "— select —":
@@ -737,9 +735,15 @@ if mol:
                     elif diagnosis in culprits:
                         val = props[diagnosis]
                         rule = bbb_rule[diagnosis][0]
-                        st.success(f"✅ Correct — **{diagnosis}** = {val}. Rule requires {rule}. This is why it can't reach the brain.")
+                        st.success(
+                            f"✅ Correct — **{diagnosis}** = {val}. Rule requires {rule}. "
+                            f"This is why it can't reach the brain."
+                        )
                     else:
-                        st.warning(f"❌ Not quite. **{diagnosis}** is within range. Compare each number to the BBB rule.")
+                        st.warning(
+                            f"❌ Not quite. **{diagnosis}** is within range. "
+                            f"Compare each number to the BBB rule."
+                        )
 
         with st.expander("🔍 Find Similar Molecules"):
             refs = {
