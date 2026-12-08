@@ -85,7 +85,6 @@ def mol_to_image(smiles, size=(400, 200)):
     return Draw.MolToImage(mol, size=size)
 
 def safe_image(img, caption=None):
-    """Render an image across Streamlit versions (pre-1.40 and post-1.40)."""
     try:
         st.image(img, caption=caption, use_container_width=True)
     except TypeError:
@@ -239,6 +238,9 @@ defaults = {
     "baseline_props": None, "revealed": False,
     "history": [], "quick_smiles": None, "quick_name": None,
     "structure_revealed": False,
+    "pred_pill": "— select —", "pred_bbb": "— select —",
+    "diag_correct": False, "diag_prop": "— select —",
+    "l3_step": 0,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -264,6 +266,11 @@ with st.sidebar:
         st.session_state.level = 1
         st.session_state.revealed = False
         st.session_state.structure_revealed = False
+        st.session_state.pred_pill = "— select —"
+        st.session_state.pred_bbb = "— select —"
+        st.session_state.diag_correct = False
+        st.session_state.diag_prop = "— select —"
+        st.session_state.l3_step = 0
         if team_choice in TEAM_MISSIONS:
             smi = TEAM_MISSIONS[team_choice]["smiles"]
             st.session_state.current_smiles = smi
@@ -289,14 +296,28 @@ with st.sidebar:
                     st.session_state.level = 2
                     st.rerun()
         elif st.session_state.level == 2:
-            st.info("🔒 Complete Level 2 ADME check to unlock Level 3.")
-            if st.button("✅ Unlock Level 3"):
-                st.session_state.level = 3; st.rerun()
+            preds_done = (
+                st.session_state.pred_pill != "— select —"
+                and st.session_state.pred_bbb != "— select —"
+            )
+            if not preds_done:
+                st.info("🔒 Lock in your two predictions below before unlocking Level 3.")
+            elif not st.session_state.diag_correct:
+                st.info("🔒 Diagnose which property fails the BBB rule before unlocking Level 3.")
+            else:
+                st.success("✅ Prediction + diagnosis complete!")
+                if st.button("✅ Unlock Level 3"):
+                    st.session_state.level = 3
+                    st.rerun()
         elif st.session_state.level == 3:
-            st.warning("🎯 Level 3 Active: Edit the molecule to solve your flaw!")
-            if not st.session_state.revealed:
-                if st.button("🏆 Finish & Reveal Compound Name"):
-                    st.session_state.revealed = True; st.rerun()
+            if st.session_state.l3_step >= 3:
+                st.success("🎯 Engineering target achieved!")
+                if not st.session_state.revealed:
+                    if st.button("🏆 Finish & Reveal Compound Name"):
+                        st.session_state.revealed = True
+                        st.rerun()
+            else:
+                st.warning(f"🎯 Level 3: Step {st.session_state.l3_step + 1} of 3")
 
         if st.button("🔄 Reset Team Progress"):
             smi = mission["smiles"]
@@ -305,6 +326,11 @@ with st.sidebar:
             st.session_state.level = 1
             st.session_state.revealed = False
             st.session_state.structure_revealed = False
+            st.session_state.pred_pill = "— select —"
+            st.session_state.pred_bbb = "— select —"
+            st.session_state.diag_correct = False
+            st.session_state.diag_prop = "— select —"
+            st.session_state.l3_step = 0
             st.rerun()
     else:
         st.markdown("---")
@@ -342,7 +368,7 @@ is_team_mode = st.session_state.selected_team in TEAM_MISSIONS
 active_mission = TEAM_MISSIONS[st.session_state.selected_team] if is_team_mode else None
 
 # =========================================================
-#  LEVEL 1 SMILES SAMPLE GUIDE  (expanded)
+#  LEVEL 1 SMILES SAMPLE GUIDE (expanded)
 # =========================================================
 with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
                  expanded=(is_team_mode and st.session_state.level == 1)):
@@ -354,7 +380,6 @@ with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
 4. **SMILES symbols:** `=` double bond, `#` triple, `( )` branch,
    matching numbers (`1...1`) = ring, lowercase `c` = aromatic.
 """)
-
     st.markdown("#### 🔍 Core Examples")
     ex1, ex2, ex3 = st.columns(3)
     with ex1:
@@ -368,22 +393,16 @@ with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
         safe_image(mol_to_image("c1ccccc1O", size=(260, 140)), caption="Phenol")
 
     st.markdown("#### 🧪 Examples Similar to Your Team Molecules")
-    st.caption(
-        "These mirror the functional groups your teams will be decoding and editing — "
-        "branched chains, amines, esters, rings with side chains, and fused rings."
-    )
-
+    st.caption("These mirror the functional groups your teams will decode and edit.")
     more_examples = [
-        # (SMILES, Caption / lesson)
         ("CC(C)C", "Branched chain (isobutane) — ( ) = branch"),
         ("CCN", "Ethylamine — trailing N = amine (like dopamine/serotonin)"),
         ("c1ccccc1CCN", "Phenethylamine — aromatic ring + CH2CH2NH2 chain"),
-        ("CC=C", "Chain with a double bond — = adds a double bond"),
-        ("CC(=O)OC", "Ester (methyl acetate) — O links two carbon groups"),
-        ("c1ccccc1C(=O)O", "Benzoic acid — aromatic ring + carboxylic acid branch"),
-        ("c1ccc2ccccc2c1", "Naphthalene — two fused aromatic rings (like serotonin's core)"),
+        ("CC=C", "Propene — chain with a double bond"),
+        ("CC(=O)OC", "Methyl acetate — ester (like aspirin's core)"),
+        ("c1ccccc1C(=O)O", "Benzoic acid — aromatic ring + carboxylic acid"),
+        ("c1ccc2ccccc2c1", "Naphthalene — fused rings (like serotonin's indole core)"),
     ]
-
     for row_start in range(0, len(more_examples), 3):
         cols = st.columns(3)
         for col, (smi, cap) in zip(cols, more_examples[row_start:row_start + 3]):
@@ -393,13 +412,13 @@ with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
 
     st.markdown("""
 #### 🧭 Cheat Sheet: Reading Your Team's SMILES
-- **`C1=CC(...)C=C1...`** → a 6-membered aromatic ring (benzene-like) with a side chain
-- **`CCN` at the end** → a 2-carbon chain ending in an amine (`-CH₂-CH₂-NH₂`)
-- **`O` and `N` standing alone** → -OH or -NH₂ groups (these count as H-bond donors/acceptors)
-- **`C(=O)O`** → a carboxylic acid (`-COOH`)
-- **`C(=O)O` with another `O` nearby** → an ester (`-COO-`)
-- **`( )`** → a branch sticking off the main chain — count these to see how many side pieces exist
-- **`1...1` or `2...2`** → the chain loops around into a ring; the matching number closes the ring
+- **`C1=CC(...)C=C1...`** → 6-membered aromatic ring with side chain
+- **`CCN` at the end** → 2-carbon chain ending in amine (`-CH₂-CH₂-NH₂`)
+- **`O` and `N` standing alone** → -OH or -NH₂ groups (H-bond donors/acceptors)
+- **`C(=O)O`** → carboxylic acid (`-COOH`)
+- **`C(=O)O` + another `O`** → ester (`-COO-`)
+- **`( )`** → branch off main chain
+- **`1...1` or `2...2`** → ring closure
 """)
 
 # =========================================================
@@ -414,23 +433,30 @@ if is_team_mode:
 
 **Step 1 — Sketch it.** Use the Sample Guide above to draw this molecule on your worksheet. Don't peek yet!
 
-**Step 2 — Check it.** When your team is ready, scroll down and click **🔓 Reveal Verified 2D Structure** to compare your drawing.
+**Step 2 — Check it.** When ready, scroll down and click **🔓 Reveal Verified 2D Structure**.
 
-**Step 3 — Unlock.** Once you've compared, click **✅ Unlock Level 2** in the sidebar.
+**Step 3 — Unlock.** Once compared, click **✅ Unlock Level 2** in the sidebar.
 """)
     elif st.session_state.level == 2:
         st.info(f"""
 ### 🚩 LEVEL 2: Clinical Viability ({st.session_state.selected_team})
-Inspect the properties and drug-likeness panels. Can it be swallowed as a pill? Reach the brain? Then click **Unlock Level 3**.
+**Step 1 — Predict.** Can it be swallowed? Can it reach the brain? Lock in your guesses below.
+
+**Step 2 — Diagnose.** After seeing the numbers, identify which property fails the BBB rule.
+
+**Step 3 — Unlock.** Only then can you proceed to Level 3.
 """)
     elif st.session_state.level == 3:
         st.warning(f"""
-### 🚩 LEVEL 3: Lead Optimization ({st.session_state.selected_team})
+### 🚩 LEVEL 3: Lead Optimization — Multi-Step Engineering ({st.session_state.selected_team})
 ⚠️ **Flaw:** {active_mission['flaw']}
 
 🎯 **Target:** {active_mission['goal_text']}
 
-Use the ✏️ Draw Structure editor below to fix it, then click **Apply**.
+**Complete all 3 steps to unlock the reveal:**
+1. Diagnose the failing property
+2. Engineer a fix using the editor
+3. Verify the target is met
 """)
     if st.session_state.revealed:
         st.success(f"""
@@ -505,27 +531,35 @@ if mol:
     passed_lip, violations = lipinski_check(props)
     pubchem_info = get_molecule_info(st.session_state.current_smiles)
 
-    # Name
     if is_team_mode and not st.session_state.revealed:
         st.markdown(f"## 🧪 {st.session_state.selected_team} Candidate: [IDENTITY LOCKED]")
     else:
         name = get_molecule_name(st.session_state.current_smiles)
         st.markdown(f"## 🧪 {name if name else 'Unknown compound'}")
 
-    # History
     if not st.session_state.history or st.session_state.history[-1][0] != st.session_state.current_smiles:
         st.session_state.history.append(
             (st.session_state.current_smiles, get_molecule_name(st.session_state.current_smiles))
         )
 
-    # Level 3 live tracker
+    # Level 3 multi-step tracker
     if is_team_mode and st.session_state.level == 3 and st.session_state.baseline_props:
         base = st.session_state.baseline_props
         goal_met = active_mission["check_func"](base, props, passed_lip)
+
+        if goal_met and st.session_state.l3_step < 3:
+            st.session_state.l3_step = 3
+
+        step_cols = st.columns(3)
+        step_cols[0].metric("Step 1: Diagnose", "✅" if st.session_state.l3_step >= 1 else "⏳")
+        step_cols[1].metric("Step 2: Engineer", "✅" if st.session_state.l3_step >= 2 else "⏳")
+        step_cols[2].metric("Step 3: Verify", "✅" if st.session_state.l3_step >= 3 else "⏳")
+
         if goal_met:
             st.success("🎉 ENGINEERING TARGET ACHIEVED!")
         else:
             st.info(f"⏳ Target not met: {active_mission['goal_text']}")
+
         d = st.columns(5)
         d[0].metric("MW", f"{props['Molecular Weight']} Da",
                     delta=round(props['Molecular Weight'] - base['Molecular Weight'], 2))
@@ -548,11 +582,7 @@ if mol:
         )
         if gate_structure:
             st.markdown("### 📝 Sketch First!")
-            st.info(
-                "Use the **Sample Guide** at the top to draw your team's molecule "
-                "on your worksheet. When you're ready to check your answer, "
-                "click the button below."
-            )
+            st.info("Use the **Sample Guide** at the top to draw your molecule. Then click below to check.")
             if st.button("🔓 Reveal Verified 2D Structure", key="reveal_2d"):
                 st.session_state.structure_revealed = True
                 st.rerun()
@@ -593,8 +623,48 @@ if mol:
                 st.metric("Fraction Csp³", f"{props['Fraction Csp3']:.2f}", help=get_property_explanation("Fraction Csp3"))
                 st.metric("Total Rings", props['Num Rings'], help=get_property_explanation("Num Rings"))
 
-    # Level 2+ clinical
+    # =========================================================
+    #  LEVEL 2: PREDICT + DIAGNOSE GATE
+    # =========================================================
+    if is_team_mode and st.session_state.level == 2:
+        st.markdown("---")
+        st.markdown("### 🔮 Step 1: Make Your Prediction")
+        st.caption("Before looking at the numbers, guess based on the structure.")
+        p1, p2 = st.columns(2)
+        with p1:
+            pred_pill = st.radio(
+                "Can a patient swallow this as an oral pill?",
+                ["— select —", "Yes", "No"],
+                key="pred_pill_radio",
+                index=["— select —", "Yes", "No"].index(st.session_state.pred_pill),
+            )
+            if pred_pill != st.session_state.pred_pill:
+                st.session_state.pred_pill = pred_pill
+                st.rerun()
+        with p2:
+            pred_bbb = st.radio(
+                "Can it cross the Blood-Brain Barrier?",
+                ["— select —", "Yes", "No"],
+                key="pred_bbb_radio",
+                index=["— select —", "Yes", "No"].index(st.session_state.pred_bbb),
+            )
+            if pred_bbb != st.session_state.pred_bbb:
+                st.session_state.pred_bbb = pred_bbb
+                st.rerun()
+
+        preds_done = (
+            st.session_state.pred_pill != "— select —"
+            and st.session_state.pred_bbb != "— select —"
+        )
+
+        if not preds_done:
+            st.info("👆 Lock in both predictions above to unlock the property panel.")
+        else:
+            st.success("✅ Predictions locked! Now scroll down to see the numbers and diagnose.")
+
+    # Clinical panels (visible at level >= 2 for team mode, or free mode)
     if not is_team_mode or st.session_state.level >= 2:
+        st.markdown("---")
         st.markdown("### 💊 Drug-likeness Assessment")
         with st.expander("📚 What is Lipinski's Rule of 5?"):
             st.markdown("MW ≤ 500 · LogP ≤ 5 · H-bond donors ≤ 5 · H-bond acceptors ≤ 10")
@@ -610,6 +680,50 @@ if mol:
         else:
             st.warning("🚧 Blocked from brain: low BBB permeability.")
 
+        # Level 2 diagnosis gate (only if predictions done)
+        if is_team_mode and st.session_state.level == 2:
+            preds_done = (
+                st.session_state.pred_pill != "— select —"
+                and st.session_state.pred_bbb != "— select —"
+            )
+            if preds_done:
+                st.markdown("### 🩺 Step 2: Diagnose the Result")
+                bbb_rule = {
+                    "TPSA": ("≤ 90", props["TPSA"] <= 90),
+                    "LogP (cLogP)": ("1.0–4.0", 1.0 <= props["LogP (cLogP)"] <= 4.0),
+                    "Molecular Weight": ("≤ 450", props["Molecular Weight"] <= 450),
+                }
+                if bbb_ok:
+                    st.success("✅ All three BBB properties pass — no failing property to diagnose.")
+                    st.session_state.diag_correct = True
+                else:
+                    culprits = [k for k, (_, ok) in bbb_rule.items() if not ok]
+                    diagnosis = st.radio(
+                        "The molecule fails the BBB rule. Which property is out of range? "
+                        "(Rule: TPSA ≤ 90, LogP 1.0–4.0, MW ≤ 450)",
+                        ["— select —"] + list(bbb_rule.keys()),
+                        key="diag_radio",
+                        index=["— select —"] + list(bbb_rule.keys()).index(st.session_state.diag_prop) + 1
+                        if st.session_state.diag_prop in bbb_rule else 0,
+                    )
+                    if diagnosis != st.session_state.diag_prop:
+                        st.session_state.diag_prop = diagnosis
+                        if diagnosis in culprits:
+                            st.session_state.diag_correct = True
+                        else:
+                            st.session_state.diag_correct = False
+                        st.rerun()
+
+                    if diagnosis == "— select —":
+                        st.info("👆 Pick the property you think is failing.")
+                    elif diagnosis in culprits:
+                        val = props[diagnosis]
+                        rule = bbb_rule[diagnosis][0]
+                        st.success(f"✅ Correct — **{diagnosis}** = {val}. Rule requires {rule}. This is why it can't reach the brain.")
+                    else:
+                        st.warning(f"❌ Not quite. **{diagnosis}** is within range. Compare each number to the BBB rule.")
+
+        # Similarity
         with st.expander("🔍 Find Similar Molecules"):
             refs = {
                 "Aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O",
@@ -713,6 +827,6 @@ else:
 st.markdown("---")
 st.markdown("""
 <div style="text-align:center; color:#888; padding:1rem;">
-    <p>🧬 DetectED Molecule Explorer v3.1 | Team R&D + Free Explore</p>
+    <p>🧬 DetectED Molecule Explorer v3.2 | Team R&D + Free Explore</p>
 </div>
 """, unsafe_allow_html=True)
