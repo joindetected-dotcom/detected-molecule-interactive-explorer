@@ -75,7 +75,7 @@ TEAM_MISSIONS = {
 }
 
 # =========================================================
-#  HELPERS (from your working original)
+#  HELPERS
 # =========================================================
 def mol_to_image(smiles, size=(400, 200)):
     mol = Chem.MolFromSmiles(smiles)
@@ -83,6 +83,16 @@ def mol_to_image(smiles, size=(400, 200)):
         return None
     AllChem.Compute2DCoords(mol)
     return Draw.MolToImage(mol, size=size)
+
+def safe_image(img, caption=None):
+    """Render an image across Streamlit versions (pre-1.40 and post-1.40)."""
+    try:
+        st.image(img, caption=caption, use_container_width=True)
+    except TypeError:
+        try:
+            st.image(img, caption=caption, use_column_width=True)
+        except TypeError:
+            st.image(img, caption=caption)
 
 def get_molecule_name(smiles):
     try:
@@ -188,7 +198,7 @@ def display_smiles_help():
     """)
 
 # =========================================================
-#  PAGE CONFIG + CSS (your original styling, preserved)
+#  PAGE CONFIG + CSS
 # =========================================================
 st.set_page_config(page_title="🧬 DetectED Bio-Lead R&D Lab", layout="wide")
 st.markdown("""
@@ -228,13 +238,14 @@ defaults = {
     "selected_team": None, "level": 1, "current_smiles": "CCO",
     "baseline_props": None, "revealed": False,
     "history": [], "quick_smiles": None, "quick_name": None,
+    "structure_revealed": False,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
 # =========================================================
-#  SIDEBAR — team selector + original quick actions + SMILES guide
+#  SIDEBAR
 # =========================================================
 with st.sidebar:
     st.markdown("### 🧬 DetectED R&D Lab")
@@ -252,6 +263,7 @@ with st.sidebar:
         st.session_state.selected_team = team_choice
         st.session_state.level = 1
         st.session_state.revealed = False
+        st.session_state.structure_revealed = False
         if team_choice in TEAM_MISSIONS:
             smi = TEAM_MISSIONS[team_choice]["smiles"]
             st.session_state.current_smiles = smi
@@ -269,9 +281,13 @@ with st.sidebar:
         st.markdown("### 🪜 Level Progression")
 
         if st.session_state.level == 1:
-            st.info("🔒 Complete Level 1 sketch & check to unlock Level 2.")
-            if st.button("✅ Unlock Level 2"):
-                st.session_state.level = 2; st.rerun()
+            if not st.session_state.structure_revealed:
+                st.info("🔒 Reveal the 2D structure below before unlocking Level 2.")
+            else:
+                st.info("🔒 Compare your sketch with the revealed structure, then unlock Level 2.")
+                if st.button("✅ Unlock Level 2"):
+                    st.session_state.level = 2
+                    st.rerun()
         elif st.session_state.level == 2:
             st.info("🔒 Complete Level 2 ADME check to unlock Level 3.")
             if st.button("✅ Unlock Level 3"):
@@ -281,15 +297,16 @@ with st.sidebar:
             if not st.session_state.revealed:
                 if st.button("🏆 Finish & Reveal Compound Name"):
                     st.session_state.revealed = True; st.rerun()
+
         if st.button("🔄 Reset Team Progress"):
             smi = mission["smiles"]
             st.session_state.current_smiles = smi
             st.session_state.baseline_props = compute_properties(smi)
             st.session_state.level = 1
             st.session_state.revealed = False
+            st.session_state.structure_revealed = False
             st.rerun()
     else:
-        # Free explore: keep your original quick actions
         st.markdown("---")
         st.markdown("### 🎯 Quick Actions")
         c1, c2 = st.columns(2)
@@ -325,7 +342,7 @@ is_team_mode = st.session_state.selected_team in TEAM_MISSIONS
 active_mission = TEAM_MISSIONS[st.session_state.selected_team] if is_team_mode else None
 
 # =========================================================
-#  LEVEL 1 SMILES SAMPLE GUIDE
+#  LEVEL 1 SMILES SAMPLE GUIDE  (expanded)
 # =========================================================
 with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
                  expanded=(is_team_mode and st.session_state.level == 1)):
@@ -337,16 +354,53 @@ with st.expander("📘 HOW TO DRAW SMILES: Visual Examples & Cheat Sheet",
 4. **SMILES symbols:** `=` double bond, `#` triple, `( )` branch,
    matching numbers (`1...1`) = ring, lowercase `c` = aromatic.
 """)
+
+    st.markdown("#### 🔍 Core Examples")
     ex1, ex2, ex3 = st.columns(3)
     with ex1:
         st.markdown("**Sample 1: Chain**"); st.code("CCO")
-        st.image(mol_to_image("CCO", size=(260, 140)), caption="Ethanol")
+        safe_image(mol_to_image("CCO", size=(260, 140)), caption="Ethanol")
     with ex2:
         st.markdown("**Sample 2: Branch + =O**"); st.code("CC(=O)O")
-        st.image(mol_to_image("CC(=O)O", size=(260, 140)), caption="Acetic Acid")
+        safe_image(mol_to_image("CC(=O)O", size=(260, 140)), caption="Acetic Acid")
     with ex3:
         st.markdown("**Sample 3: Ring**"); st.code("c1ccccc1O")
-        st.image(mol_to_image("c1ccccc1O", size=(260, 140)), caption="Phenol")
+        safe_image(mol_to_image("c1ccccc1O", size=(260, 140)), caption="Phenol")
+
+    st.markdown("#### 🧪 Examples Similar to Your Team Molecules")
+    st.caption(
+        "These mirror the functional groups your teams will be decoding and editing — "
+        "branched chains, amines, esters, rings with side chains, and fused rings."
+    )
+
+    more_examples = [
+        # (SMILES, Caption / lesson)
+        ("CC(C)C", "Branched chain (isobutane) — ( ) = branch"),
+        ("CCN", "Ethylamine — trailing N = amine (like dopamine/serotonin)"),
+        ("c1ccccc1CCN", "Phenethylamine — aromatic ring + CH2CH2NH2 chain"),
+        ("CC=C", "Chain with a double bond — = adds a double bond"),
+        ("CC(=O)OC", "Ester (methyl acetate) — O links two carbon groups"),
+        ("c1ccccc1C(=O)O", "Benzoic acid — aromatic ring + carboxylic acid branch"),
+        ("c1ccc2ccccc2c1", "Naphthalene — two fused aromatic rings (like serotonin's core)"),
+    ]
+
+    for row_start in range(0, len(more_examples), 3):
+        cols = st.columns(3)
+        for col, (smi, cap) in zip(cols, more_examples[row_start:row_start + 3]):
+            with col:
+                st.code(smi)
+                safe_image(mol_to_image(smi, size=(260, 140)), caption=cap)
+
+    st.markdown("""
+#### 🧭 Cheat Sheet: Reading Your Team's SMILES
+- **`C1=CC(...)C=C1...`** → a 6-membered aromatic ring (benzene-like) with a side chain
+- **`CCN` at the end** → a 2-carbon chain ending in an amine (`-CH₂-CH₂-NH₂`)
+- **`O` and `N` standing alone** → -OH or -NH₂ groups (these count as H-bond donors/acceptors)
+- **`C(=O)O`** → a carboxylic acid (`-COOH`)
+- **`C(=O)O` with another `O` nearby** → an ester (`-COO-`)
+- **`( )`** → a branch sticking off the main chain — count these to see how many side pieces exist
+- **`1...1` or `2...2`** → the chain loops around into a ring; the matching number closes the ring
+""")
 
 # =========================================================
 #  TEAM MISSION BANNERS
@@ -358,7 +412,11 @@ if is_team_mode:
 ### 🚩 LEVEL 1: Decode Your Raw Compound ({st.session_state.selected_team})
 **Your Assigned SMILES:** `{active_mission['smiles']}`
 
-Sketch it on your worksheet using the Sample Guide above, then compare to the 2D structure below and click **Unlock Level 2**.
+**Step 1 — Sketch it.** Use the Sample Guide above to draw this molecule on your worksheet. Don't peek yet!
+
+**Step 2 — Check it.** When your team is ready, scroll down and click **🔓 Reveal Verified 2D Structure** to compare your drawing.
+
+**Step 3 — Unlock.** Once you've compared, click **✅ Unlock Level 2** in the sidebar.
 """)
     elif st.session_state.level == 2:
         st.info(f"""
@@ -397,7 +455,6 @@ st.markdown("### ✏️ Draw or Input Your Molecule")
 tab1, tab2, tab3 = st.tabs(["✏️ Draw Structure", "⌨️ Type SMILES", "📚 Examples"])
 
 if not is_team_mode:
-    # Free explore: full 3-tab input
     with tab1:
         try:
             drawn = st_ketcher(smiles)
@@ -427,7 +484,6 @@ if not is_team_mode:
                     st.session_state.current_smiles = s
                     st.rerun()
 else:
-    # Team mode: editor only appears at Level 3
     if st.session_state.level == 3:
         st.markdown("### ✏️ Molecular Engineering Editor")
         drawn = st_ketcher(smiles)
@@ -458,7 +514,9 @@ if mol:
 
     # History
     if not st.session_state.history or st.session_state.history[-1][0] != st.session_state.current_smiles:
-        st.session_state.history.append((st.session_state.current_smiles, get_molecule_name(st.session_state.current_smiles)))
+        st.session_state.history.append(
+            (st.session_state.current_smiles, get_molecule_name(st.session_state.current_smiles))
+        )
 
     # Level 3 live tracker
     if is_team_mode and st.session_state.level == 3 and st.session_state.baseline_props:
@@ -469,28 +527,54 @@ if mol:
         else:
             st.info(f"⏳ Target not met: {active_mission['goal_text']}")
         d = st.columns(5)
-        d[0].metric("MW", f"{props['Molecular Weight']} Da", delta=round(props['Molecular Weight']-base['Molecular Weight'],2))
-        d[1].metric("LogP", props['LogP (cLogP)'], delta=round(props['LogP (cLogP)']-base['LogP (cLogP)'],2))
-        d[2].metric("TPSA", f"{props['TPSA']} Å²", delta=round(props['TPSA']-base['TPSA'],2), delta_color="inverse")
-        d[3].metric("H-Bond Donors", props['H‑bond Donors'], delta=props['H‑bond Donors']-base['H‑bond Donors'])
-        d[4].metric("Fraction Csp³", f"{props['Fraction Csp3']:.2f}", delta=round(props['Fraction Csp3']-base['Fraction Csp3'],2))
+        d[0].metric("MW", f"{props['Molecular Weight']} Da",
+                    delta=round(props['Molecular Weight'] - base['Molecular Weight'], 2))
+        d[1].metric("LogP", props['LogP (cLogP)'],
+                    delta=round(props['LogP (cLogP)'] - base['LogP (cLogP)'], 2))
+        d[2].metric("TPSA", f"{props['TPSA']} Å²",
+                    delta=round(props['TPSA'] - base['TPSA'], 2), delta_color="inverse")
+        d[3].metric("H-Bond Donors", props['H‑bond Donors'],
+                    delta=props['H‑bond Donors'] - base['H‑bond Donors'])
+        d[4].metric("Fraction Csp³", f"{props['Fraction Csp3']:.2f}",
+                    delta=round(props['Fraction Csp3'] - base['Fraction Csp3'], 2))
 
     # 2D + properties
     col_img, col_props = st.columns([1, 1])
     with col_img:
-        img = mol_to_image(st.session_state.current_smiles)
-        if img:
-            st.image(img, caption="Verified 2D Skeletal Structure")
-            buffered = BytesIO(); img.save(buffered, format="PNG")
-            b64 = base64.b64encode(buffered.getvalue()).decode()
-            st.markdown(f'<a href="data:image/png;base64,{b64}" download="molecule.png" style="color:#4facfe;">⬇️ Download 2D PNG</a>', unsafe_allow_html=True)
-        st.code(f"SMILES: {st.session_state.current_smiles}", language="text")
-        if pubchem_info:
-            with st.expander("📋 PubChem Information"):
-                st.write(f"**Formula:** {pubchem_info['formula']}")
-                st.write(f"**MW:** {pubchem_info['weight']} Da")
-                st.write(f"**IUPAC:** {pubchem_info['iupac']}")
-                st.write(f"**InChIKey:** `{pubchem_info['inchikey']}`")
+        gate_structure = (
+            is_team_mode
+            and st.session_state.level == 1
+            and not st.session_state.structure_revealed
+        )
+        if gate_structure:
+            st.markdown("### 📝 Sketch First!")
+            st.info(
+                "Use the **Sample Guide** at the top to draw your team's molecule "
+                "on your worksheet. When you're ready to check your answer, "
+                "click the button below."
+            )
+            if st.button("🔓 Reveal Verified 2D Structure", key="reveal_2d"):
+                st.session_state.structure_revealed = True
+                st.rerun()
+            st.caption("🔒 2D structure, SMILES, and PubChem info are hidden until you reveal them.")
+        else:
+            img = mol_to_image(st.session_state.current_smiles)
+            if img:
+                safe_image(img, caption="Verified 2D Skeletal Structure")
+                buffered = BytesIO(); img.save(buffered, format="PNG")
+                b64 = base64.b64encode(buffered.getvalue()).decode()
+                st.markdown(
+                    f'<a href="data:image/png;base64,{b64}" download="molecule.png" '
+                    f'style="color:#4facfe;">⬇️ Download 2D PNG</a>',
+                    unsafe_allow_html=True,
+                )
+            st.code(f"SMILES: {st.session_state.current_smiles}", language="text")
+            if pubchem_info:
+                with st.expander("📋 PubChem Information"):
+                    st.write(f"**Formula:** {pubchem_info['formula']}")
+                    st.write(f"**MW:** {pubchem_info['weight']} Da")
+                    st.write(f"**IUPAC:** {pubchem_info['iupac']}")
+                    st.write(f"**InChIKey:** `{pubchem_info['inchikey']}`")
 
     with col_props:
         if is_team_mode and st.session_state.level == 1:
@@ -544,7 +628,7 @@ if mol:
             for n, s in sims[:3]:
                 st.progress(min(max(s, 0.0), 1.0), text=f"{n}: {s:.1%} similarity")
 
-    # 3D viewer (your original working approach)
+    # 3D viewer
     with st.expander("🧬 3D Structure Viewer (Interactive)"):
         try:
             mh = Chem.AddHs(mol)
@@ -629,6 +713,6 @@ else:
 st.markdown("---")
 st.markdown("""
 <div style="text-align:center; color:#888; padding:1rem;">
-    <p>🧬 DetectED Molecule Explorer v3.0 | Team R&D + Free Explore</p>
+    <p>🧬 DetectED Molecule Explorer v3.1 | Team R&D + Free Explore</p>
 </div>
 """, unsafe_allow_html=True)
